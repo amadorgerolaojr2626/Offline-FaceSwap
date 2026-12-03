@@ -33,3 +33,16 @@ The converter uses safe `weights_only=True` checkpoint loading and requires an e
 - The public Hugging Face model repository is labelled **AGPL-3.0**. Review the repository and model-file terms before redistributing or bundling the weights. This project does not include or redistribute the model weights.
 - A successful import is not proof that the model produces correct swaps. Final compatibility and output quality still need to be tested on an Android device.
 - Use only photos and videos you have permission to edit. Keep generated content clearly disclosed where appropriate.
+
+## Easier Windows preparation
+
+From the repository folder on your Windows computer, double-click `prepare_models_windows.bat`. It downloads the matching generator, ArcFace checkpoint, and EMAP matrix into `model-files`, installs a local Python conversion environment, and converts ArcFace to `arcface.onnx`.
+
+Requirements: Windows, Git for Windows, Python 3.11, internet access, and enough free disk space for the downloads and Python packages. The download is approximately 730 MB before the conversion environment. The script does not access your personal photos or videos and does not upload the downloaded models.
+
+When it finishes, transfer only these three files to your phone:
+- `model-files/reswapper-1019500.onnx`
+- `model-files/arcface.onnx`
+- `model-files/emap.npy`
+
+Do not import the `.pth` checkpoint; it is only used to create the ONNX file.
