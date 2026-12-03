@@ -3,17 +3,16 @@
 
 Run from the repository root:
   python -m pip install torch onnx
-  python tools/export_arcface_onnx.py arcface_w600k_r50.pth arcface.onnx
+  python tools/export_arcface_onnx.py arcface_w600k_r50.pth arcface.onnx --source-root C:/ReSwapper
 
 This script only converts public model weights. It never reads user photos or videos.
 """
 import argparse
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 
 import torch
-
-from iresnet import iresnet50
 
 
 def unwrap_state_dict(value):
@@ -33,10 +32,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("checkpoint", type=Path, help="arcface_w600k_r50.pth")
     parser.add_argument("output", type=Path, help="Output arcface.onnx")
+    parser.add_argument("--source-root", type=Path, default=Path.cwd(),
+                        help="Path to the official ReSwapper source folder containing iresnet.py")
     args = parser.parse_args()
 
     if not args.checkpoint.is_file():
         parser.error(f"Checkpoint not found: {args.checkpoint}")
+
+    source_root = args.source_root.resolve()
+    if not (source_root / "iresnet.py").is_file():
+        parser.error(f"Could not find iresnet.py under {source_root}")
+    sys.path.insert(0, str(source_root))
+    from iresnet import iresnet50
 
     # weights_only=True avoids unrestricted pickle deserialization.
     checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
