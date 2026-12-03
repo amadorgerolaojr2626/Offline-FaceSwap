@@ -46,6 +46,7 @@ public final class VideoFrameProcessor {
         MediaMetadataRetriever retriever = new MediaMetadataRetriever();
         LocalFaceDetector detector = new LocalFaceDetector();
         int processed = 0;
+        int swappedFrames = 0;
         try {
             retriever.setDataSource(appContext, targetVideo);
             String durationValue = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
@@ -81,6 +82,7 @@ public final class VideoFrameProcessor {
                     sourceBitmap, sourceFace.fivePointLandmarks, arcFaceModel, swapModel, emapFile)) {
                 float[] lastBox = startBox;
                 boolean selectionMatched = startBox != null;
+                boolean anchorMatched = false;
                 for (long timeUs = 0; timeUs < durationMs * 1000L; timeUs += intervalUs) {
                     if (cancelled.get()) break;
                     Bitmap decoded = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
@@ -91,11 +93,21 @@ public final class VideoFrameProcessor {
                         // from the beginning so the selected person is not intentionally skipped.
                         if (lastBox != null || timeUs >= anchorTimeUs) {
                             List<LocalFaceDetector.Detection> faces = Tasks.await(detector.detect(decoded));
+                            boolean atOrAfterAnchor = timeUs >= anchorTimeUs;
+                            // Re-acquire against the exact user-selected preview box at/after
+                            // the anchor. Backward tracking can drift; never let that stale box
+                            // silently prevent the selected face from being swapped.
+                            float[] referenceBox = atOrAfterAnchor && !anchorMatched
+                                    ? selectedFaceBox
+                                    : (lastBox == null ? selectedFaceBox : lastBox);
+                            boolean initialMatch = atOrAfterAnchor && !anchorMatched
+                                    || !selectionMatched;
                             LocalFaceDetector.Detection selected = chooseSelectedFace(
-                                    faces, lastBox == null ? selectedFaceBox : lastBox,
-                                    decoded.getWidth(), decoded.getHeight(), !selectionMatched);
+                                    faces, referenceBox, decoded.getWidth(), decoded.getHeight(), initialMatch);
                             if (selected != null) {
                                 output = session.processFrame(decoded, selected.fivePointLandmarks, selected.faceContour);
+                                swappedFrames++;
+                                if (atOrAfterAnchor) anchorMatched = true;
                                 lastBox = new float[] {
                                         selected.bounds.left / (float) decoded.getWidth(),
                                         selected.bounds.top / (float) decoded.getHeight(),
@@ -116,6 +128,10 @@ public final class VideoFrameProcessor {
                         if (!decoded.isRecycled()) decoded.recycle();
                     }
                 }
+            }
+            if (!cancelled.get() && swappedFrames == 0) {
+                throw new IllegalStateException(
+                        "No video frames were face-swapped. The selected face could not be tracked in the video, so an unchanged video was not saved. Try selecting the face again or use a clearer video.");
             }
             return processed;
         } finally {
