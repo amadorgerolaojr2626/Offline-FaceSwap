@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.io.InputStream;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -90,6 +91,11 @@ public class MainActivity extends Activity {
         modelStatus = status(getModelStatus());
         root.addView(modelStatus, match());
 
+        Button validateModels = new Button(this);
+        validateModels.setText("6. Check imported model compatibility");
+        root.addView(validateModels, match());
+        validateModels.setOnClickListener(v -> validateLocalModels());
+
         TextView note = new TextView(this);
         note.setText("Models are imported from files you choose and stored in private app storage. No model is downloaded automatically. Face replacement and video export are still being built.");
         note.setTextSize(13);
@@ -148,6 +154,31 @@ public class MainActivity extends Activity {
                 }
             });
         }
+    }
+
+    private void validateLocalModels() {
+        if (!ModelFileStore.isImported(this, ModelFileStore.Kind.SWAP_MODEL)
+                || !ModelFileStore.isImported(this, ModelFileStore.Kind.ARCFACE_MODEL)
+                || !ModelFileStore.isImported(this, ModelFileStore.Kind.EMAP_MATRIX)) {
+            Toast.makeText(this, "Import all three model files first.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        progressStatus.setText("Checking ONNX model inputs locally…");
+        ioExecutor.execute(() -> {
+            try (ArcFaceIdentityModel arcFace = new ArcFaceIdentityModel(
+                         ModelFileStore.getFile(this, ModelFileStore.Kind.ARCFACE_MODEL));
+                 OnnxFaceSwapModel swap = new OnnxFaceSwapModel(
+                         ModelFileStore.getFile(this, ModelFileStore.Kind.SWAP_MODEL))) {
+                File emap = ModelFileStore.getFile(this, ModelFileStore.Kind.EMAP_MATRIX);
+                if (emap.length() != 512L * 512L * 4L) {
+                    throw new IllegalStateException("EMAP file must contain 512 x 512 float32 values.");
+                }
+                runOnUiThread(() -> progressStatus.setText(
+                        "Model files loaded; tensor shapes accepted. Full frame replacement is not connected yet."));
+            } catch (Exception error) {
+                runOnUiThread(() -> finishWithError(error));
+            }
+        });
     }
 
     private String getModelStatus() {
