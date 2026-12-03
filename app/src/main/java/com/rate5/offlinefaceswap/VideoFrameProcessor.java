@@ -61,7 +61,10 @@ public final class VideoFrameProcessor {
             String frameRateValue = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE);
             float sourceFps = 30f;
             if (frameRateValue != null) {
-                try { sourceFps = Float.parseFloat(frameRateValue); } catch (NumberFormatException ignored) { }
+                try {
+                    float parsed = Float.parseFloat(frameRateValue);
+                    if (Float.isFinite(parsed) && parsed >= 1f && parsed <= 120f) sourceFps = parsed;
+                } catch (NumberFormatException ignored) { }
             }
             // Limit inference to 15 fps on mobile; the encoder stage can duplicate
             // frames to preserve the source presentation rate.
