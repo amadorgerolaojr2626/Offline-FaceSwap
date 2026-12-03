@@ -195,9 +195,13 @@ public class MainActivity extends Activity {
 
                 // Run both imported networks, not just inspect their tensor shapes.
                 float[] sampleFace = new float[112 * 112 * 3];
+                for (int i = 0; i < sampleFace.length; i++) {
+                    sampleFace[i] = ((i % 251) / 125.0f) - 1.0f;
+                }
                 float[] identity = arcFace.embed(sampleFace);
                 float[] mappedIdentity = ArcFaceIdentityModel.applyGeneratorMapping(identity, emap);
                 float[] sampleTarget = new float[3 * 128 * 128];
+                java.util.Arrays.fill(sampleTarget, 0.5f);
                 float[] generated = swap.swapAlignedFace(sampleTarget, mappedIdentity);
                 for (float value : generated) {
                     if (!Float.isFinite(value)) {
