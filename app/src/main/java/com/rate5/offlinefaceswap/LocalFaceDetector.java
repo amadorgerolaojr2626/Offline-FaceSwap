@@ -1,6 +1,7 @@
 package com.rate5.offlinefaceswap;
 
 import android.graphics.Bitmap;
+import android.graphics.PointF;
 import android.graphics.Rect;
 
 import com.google.android.gms.tasks.Task;
@@ -8,25 +9,43 @@ import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.face.Face;
 import com.google.mlkit.vision.face.FaceDetection;
 import com.google.mlkit.vision.face.FaceDetectorOptions;
+import com.google.mlkit.vision.face.FaceLandmark;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 /**
- * Local face detection for user-selected images and decoded video frames.
- * Uses the bundled ML Kit model; it does not send image pixels to a server.
+ * Local face detection and five-point landmark extraction.
+ * Images are processed on-device by the bundled ML Kit model.
  */
 public final class LocalFaceDetector implements AutoCloseable {
     public static final class Detection {
         public final Rect bounds;
         public final float yaw;
         public final float roll;
+        /** Landmark order: left eye, right eye, nose base, mouth left, mouth right. */
+        public final float[] fivePointLandmarks;
 
         private Detection(Face face) {
             bounds = new Rect(face.getBoundingBox());
             yaw = face.getHeadEulerAngleY();
             roll = face.getHeadEulerAngleZ();
+            fivePointLandmarks = new float[10];
+            int[] types = {
+                    FaceLandmark.LEFT_EYE, FaceLandmark.RIGHT_EYE, FaceLandmark.NOSE_BASE,
+                    FaceLandmark.MOUTH_LEFT, FaceLandmark.MOUTH_RIGHT
+            };
+            for (int i = 0; i < types.length; i++) {
+                FaceLandmark landmark = face.getLandmark(types[i]);
+                if (landmark == null) {
+                    fivePointLandmarks = null;
+                    break;
+                }
+                PointF p = landmark.getPosition();
+                fivePointLandmarks[i * 2] = p.x;
+                fivePointLandmarks[i * 2 + 1] = p.y;
+            }
         }
     }
 
@@ -43,7 +62,6 @@ public final class LocalFaceDetector implements AutoCloseable {
         detector = FaceDetection.getClient(options);
     }
 
-    /** Detects faces in a bitmap already loaded on this device. */
     public Task<List<Detection>> detect(Bitmap bitmap) {
         if (bitmap == null || bitmap.isRecycled()) {
             throw new IllegalArgumentException("A valid bitmap is required.");
@@ -56,9 +74,7 @@ public final class LocalFaceDetector implements AutoCloseable {
                 throw new IllegalStateException("Face detection failed.");
             }
             List<Detection> detections = new ArrayList<>();
-            for (Face face : task.getResult()) {
-                detections.add(new Detection(face));
-            }
+            for (Face face : task.getResult()) detections.add(new Detection(face));
             return Collections.unmodifiableList(detections);
         });
     }
