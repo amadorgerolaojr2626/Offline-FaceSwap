@@ -31,7 +31,7 @@ public final class LocalFaceDetector implements AutoCloseable {
             bounds = new Rect(face.getBoundingBox());
             yaw = face.getHeadEulerAngleY();
             roll = face.getHeadEulerAngleZ();
-            fivePointLandmarks = new float[10];
+            float[] points = new float[10];
             int[] types = {
                     FaceLandmark.LEFT_EYE, FaceLandmark.RIGHT_EYE, FaceLandmark.NOSE_BASE,
                     FaceLandmark.MOUTH_LEFT, FaceLandmark.MOUTH_RIGHT
@@ -39,13 +39,14 @@ public final class LocalFaceDetector implements AutoCloseable {
             for (int i = 0; i < types.length; i++) {
                 FaceLandmark landmark = face.getLandmark(types[i]);
                 if (landmark == null) {
-                    fivePointLandmarks = null;
+                    points = null;
                     break;
                 }
                 PointF p = landmark.getPosition();
-                fivePointLandmarks[i * 2] = p.x;
-                fivePointLandmarks[i * 2 + 1] = p.y;
+                points[i * 2] = p.x;
+                points[i * 2 + 1] = p.y;
             }
+            fivePointLandmarks = points;
         }
     }
 
