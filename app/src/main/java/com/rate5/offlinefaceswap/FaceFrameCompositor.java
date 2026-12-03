@@ -1,0 +1,118 @@
+package com.rate5.offlinefaceswap;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+
+import java.util.Objects;
+
+/**
+ * Places an aligned 128x128 generated face back into its original full frame.
+ * The same five-point similarity transform used for alignment is inverted,
+ * then a soft elliptical alpha mask blends the generated crop into the frame.
+ */
+public final class FaceFrameCompositor {
+    private static final int SIZE = OnnxFaceSwapModel.FACE_SIZE;
+
+    private FaceFrameCompositor() { }
+
+    public static Bitmap composite(Bitmap originalFrame, Bitmap swappedAlignedFace,
+                                   float[] targetLandmarks) {
+        Objects.requireNonNull(originalFrame, "originalFrame");
+        Objects.requireNonNull(swappedAlignedFace, "swappedAlignedFace");
+        if (originalFrame.isRecycled() || swappedAlignedFace.isRecycled()
+                || swappedAlignedFace.getWidth() != SIZE
+                || swappedAlignedFace.getHeight() != SIZE
+                || targetLandmarks == null || targetLandmarks.length != 10) {
+            throw new IllegalArgumentException("A frame, 128x128 swapped face, and five landmarks are required.");
+        }
+
+        Matrix alignedToFrame = createAlignmentMatrix(targetLandmarks);
+        Matrix frameToAligned = new Matrix();
+        if (!alignedToFrame.invert(frameToAligned)) {
+            throw new IllegalArgumentException("Could not invert the face alignment transform.");
+        }
+
+        Bitmap masked = makeSoftMask(swappedAlignedFace);
+        Bitmap output = originalFrame.copy(Bitmap.Config.ARGB_8888, true);
+        Canvas canvas = new Canvas(output);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        canvas.drawBitmap(masked, frameToAligned, paint);
+        masked.recycle();
+        return output;
+    }
+
+    private static Matrix createAlignmentMatrix(float[] landmarks) {
+        float scale = SIZE / 112.0f;
+        float[] reference = {
+                38.2946f * scale, 51.6963f * scale,
+                73.5318f * scale, 51.5014f * scale,
+                56.0252f * scale, 71.7366f * scale,
+                41.5493f * scale, 92.3655f * scale,
+                70.7299f * scale, 92.2041f * scale
+        };
+        double sxMean = 0, syMean = 0, txMean = 0, tyMean = 0;
+        for (int i = 0; i < 5; i++) {
+            sxMean += landmarks[i * 2];
+            syMean += landmarks[i * 2 + 1];
+            txMean += reference[i * 2];
+            tyMean += reference[i * 2 + 1];
+        }
+        sxMean /= 5.0;
+        syMean /= 5.0;
+        txMean /= 5.0;
+        tyMean /= 5.0;
+
+        double denominator = 0, dot = 0, cross = 0;
+        for (int i = 0; i < 5; i++) {
+            double sx = landmarks[i * 2] - sxMean;
+            double sy = landmarks[i * 2 + 1] - syMean;
+            double tx = reference[i * 2] - txMean;
+            double ty = reference[i * 2 + 1] - tyMean;
+            denominator += sx * sx + sy * sy;
+            dot += sx * tx + sy * ty;
+            cross += sx * ty - sy * tx;
+        }
+        if (denominator < 1e-6) {
+            throw new IllegalArgumentException("Face landmarks are too close together.");
+        }
+
+        float a = (float) (dot / denominator);
+        float b = (float) (cross / denominator);
+        float translateX = (float) (txMean - a * sxMean + b * syMean);
+        float translateY = (float) (tyMean - b * sxMean - a * syMean);
+        Matrix matrix = new Matrix();
+        matrix.setValues(new float[] {
+                a, -b, translateX,
+                b, a, translateY,
+                0, 0, 1
+        });
+        return matrix;
+    }
+
+    private static Bitmap makeSoftMask(Bitmap face) {
+        Bitmap masked = face.copy(Bitmap.Config.ARGB_8888, true);
+        int[] pixels = new int[SIZE * SIZE];
+        masked.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE);
+        for (int y = 0; y < SIZE; y++) {
+            for (int x = 0; x < SIZE; x++) {
+                float dx = (x - 63.5f) / 62.0f;
+                float dy = (y - 67.0f) / 64.0f;
+                float radius = (float) Math.sqrt(dx * dx + dy * dy);
+                float t = clamp((1.0f - radius) / 0.18f);
+                float alpha = t * t * (3.0f - 2.0f * t);
+                int index = y * SIZE + x;
+                int color = pixels[index];
+                pixels[index] = (Math.round(alpha * 255.0f) << 24) | (color & 0x00FFFFFF);
+            }
+        }
+        masked.setPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE);
+        return masked;
+    }
+
+    private static float clamp(float value) {
+        return Math.max(0.0f, Math.min(1.0f, value));
+    }
+}
