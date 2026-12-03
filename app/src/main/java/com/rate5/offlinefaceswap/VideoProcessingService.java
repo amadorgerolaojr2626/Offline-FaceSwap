@@ -1,0 +1,145 @@
+package com.rate5.offlinefaceswap;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.OutputStream;
+
+public final class VideoProcessingService extends Service {
+    private static final String CHANNEL = "video_processing";
+    private static final int NOTIFICATION_ID = 71;
+    private PowerManager.WakeLock wakeLock;
+
+    @Override public void onCreate() {
+        super.onCreate();
+        createNotificationChannel();
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) {
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        Uri face = Uri.parse(intent.getStringExtra("face"));
+        Uri video = Uri.parse(intent.getStringExtra("video"));
+        Uri destination = Uri.parse(intent.getStringExtra("destination"));
+        startAsForeground();
+        acquireWakeLock();
+        new Thread(() -> process(face, video, destination, startId), "offline-faceswap").start();
+        return START_NOT_STICKY;
+    }
+
+    private void startAsForeground() {
+        Notification notification = buildNotification("Preparing local video processing…", 0, 0, false);
+        if (Build.VERSION.SDK_INT >= 35) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING);
+        } else if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        } else {
+            startForeground(NOTIFICATION_ID, notification);
+        }
+    }
+
+    private void process(Uri face, Uri video, Uri destination, int startId) {
+        File temporary = new File(getCacheDir(), "faceswap-export.mp4");
+        if (temporary.exists()) temporary.delete();
+        try {
+            VideoFrameProcessor processor = new VideoFrameProcessor(this);
+            try (Mp4VideoExporter exporter = new Mp4VideoExporter(this, video, temporary)) {
+                int frames = processor.process(face, video,
+                        ModelFileStore.getFile(this, ModelFileStore.Kind.ARCFACE_MODEL),
+                        ModelFileStore.getFile(this, ModelFileStore.Kind.SWAP_MODEL),
+                        ModelFileStore.getFile(this, ModelFileStore.Kind.EMAP_MATRIX),
+                        new VideoFrameProcessor.Listener() {
+                            @Override public void onProgress(int completed, int total) {
+                                updateNotification("Processing frames: " + completed + " / " + total,
+                                        completed, total, true);
+                            }
+                            @Override public void onFrame(long ptsUs, Bitmap frame) throws Exception {
+                                exporter.writeFrame(frame, ptsUs);
+                            }
+                        });
+                if (frames == 0) throw new IllegalStateException("No video frames were processed.");
+                exporter.finish();
+            }
+            try (FileInputStream input = new FileInputStream(temporary);
+                 OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
+                if (output == null) throw new IllegalStateException("Cannot open the output video destination.");
+                byte[] buffer = new byte[1024 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                output.flush();
+            }
+            updateNotification("Export complete. Video saved on this device.", 1, 1, false);
+        } catch (Exception error) {
+            String message = error.getMessage() == null ? "Video processing failed." : error.getMessage();
+            updateNotification("Failed: " + message, 0, 0, false);
+        } finally {
+            temporary.delete();
+            releaseWakeLock();
+            stopForeground(false);
+            stopSelf(startId);
+        }
+    }
+
+    private Notification buildNotification(String text, int progress, int max, boolean ongoing) {
+        Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
+        builder.setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle("Offline FaceSwap")
+                .setContentText(text)
+                .setOnlyAlertOnce(true)
+                .setOngoing(ongoing)
+                .setCategory(Notification.CATEGORY_PROGRESS);
+        if (max > 0) builder.setProgress(max, Math.min(progress, max), false);
+        else builder.setProgress(0, 0, ongoing);
+        return builder.build();
+    }
+
+    private void updateNotification(String text, int progress, int max, boolean ongoing) {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) manager.notify(NOTIFICATION_ID, buildNotification(text, progress, max, ongoing));
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = new NotificationChannel(CHANNEL,
+                    "Video processing", NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("Shows progress while videos are processed on this device.");
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) manager.createNotificationChannel(channel);
+        }
+    }
+
+    private void acquireWakeLock() {
+        PowerManager manager = getSystemService(PowerManager.class);
+        if (manager != null) {
+            wakeLock = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OfflineFaceSwap:VideoProcessing");
+            wakeLock.setReferenceCounted(false);
+            wakeLock.acquire(6 * 60 * 60 * 1000L);
+        }
+    }
+
+    private void releaseWakeLock() {
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        wakeLock = null;
+    }
+
+    @Override public void onDestroy() {
+        releaseWakeLock();
+        super.onDestroy();
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+}
