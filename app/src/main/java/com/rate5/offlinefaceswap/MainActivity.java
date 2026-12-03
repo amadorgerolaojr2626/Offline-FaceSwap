@@ -192,7 +192,20 @@ public class MainActivity extends Activity {
                 if (emap.length() != 512L * 512L * 4L) {
                     throw new IllegalStateException("EMAP file must contain 512 x 512 float32 values.");
                 }
-                runOnUiThread(() -> progressStatus.setText("Model files loaded and input shapes accepted."));
+
+                // Run both imported networks, not just inspect their tensor shapes.
+                float[] sampleFace = new float[112 * 112 * 3];
+                float[] identity = arcFace.embed(sampleFace);
+                float[] mappedIdentity = ArcFaceIdentityModel.applyGeneratorMapping(identity, emap);
+                float[] sampleTarget = new float[3 * 128 * 128];
+                float[] generated = swap.swapAlignedFace(sampleTarget, mappedIdentity);
+                for (float value : generated) {
+                    if (!Float.isFinite(value)) {
+                        throw new IllegalStateException("The swap model returned non-finite test output.");
+                    }
+                }
+                runOnUiThread(() -> progressStatus.setText(
+                        "Both AI models passed a local test inference. Ready for a real video test."));
             } catch (Exception error) {
                 runOnUiThread(() -> finishWithError(error));
             }
