@@ -56,6 +56,7 @@ public final class VideoProcessingService extends Service {
     }
 
     private void process(Uri face, Uri video, Uri destination, float[] selectedBox, long selectedTimeUs, int startId) {
+        saveProgress("Starting local video processing…", 0, "running");
         File temporary = new File(getCacheDir(), "faceswap-export.mp4");
         if (temporary.exists()) temporary.delete();
         try {
@@ -67,6 +68,8 @@ public final class VideoProcessingService extends Service {
                         ModelFileStore.getFile(this, ModelFileStore.Kind.EMAP_MATRIX),
                         new VideoFrameProcessor.Listener() {
                             @Override public void onProgress(int completed, int total) {
+                                saveProgress("Processing frames: " + completed + " / " + total,
+                                        total <= 0 ? 0 : (int) (completed * 100L / total), "running");
                                 updateNotification("Processing frames: " + completed + " / " + total,
                                         completed, total, true);
                             }
@@ -85,9 +88,11 @@ public final class VideoProcessingService extends Service {
                 while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
                 output.flush();
             }
+            saveProgress("Export complete. Video saved on this device.", 100, "complete");
             updateNotification("Export complete. Video saved on this device.", 1, 1, false);
         } catch (Exception error) {
             String message = error.getMessage() == null ? "Video processing failed." : error.getMessage();
+            saveProgress("Failed: " + message, 0, "failed");
             updateNotification("Failed: " + message, 0, 0, false);
         } finally {
             temporary.delete();
@@ -95,6 +100,14 @@ public final class VideoProcessingService extends Service {
             stopForeground(false);
             stopSelf(startId);
         }
+    }
+
+    private void saveProgress(String message, int percent, String state) {
+        getSharedPreferences("processing_status", MODE_PRIVATE).edit()
+                .putString("message", message)
+                .putInt("percent", Math.max(0, Math.min(100, percent)))
+                .putString("state", state)
+                .apply();
     }
 
     private Notification buildNotification(String text, int progress, int max, boolean ongoing) {
