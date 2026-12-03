@@ -38,12 +38,14 @@ public final class FaceFrameCompositor {
             throw new IllegalArgumentException("A frame, 128x128 swapped face, and five landmarks are required.");
         }
 
-        Matrix alignedToFrame = createAlignmentMatrix(targetLandmarks);
-        Matrix frameToAligned = new Matrix();
-        if (!alignedToFrame.invert(frameToAligned)) {
+        // createAlignmentMatrix maps original-frame coordinates into the aligned 128px crop.
+        Matrix frameToAligned = createAlignmentMatrix(targetLandmarks);
+        Matrix alignedToFrame = new Matrix();
+        if (!frameToAligned.invert(alignedToFrame)) {
             throw new IllegalArgumentException("Could not invert the face alignment transform.");
         }
 
+        // The detected contour starts in frame coordinates, so map it into crop coordinates.
         Bitmap masked = faceContour != null && faceContour.length >= 16 && faceContour.length % 2 == 0
                 ? makeContourMask(swappedAlignedFace, faceContour, frameToAligned)
                 : makeSoftEllipseMask(swappedAlignedFace);
@@ -51,8 +53,7 @@ public final class FaceFrameCompositor {
         try {
             Canvas canvas = new Canvas(output);
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-            // The aligned face bitmap must be transformed back into original-frame coordinates.
-            // frameToAligned is only for mapping the detected contour into crop space.
+            // The generated bitmap is in aligned-crop coordinates; map it back to the video frame.
             canvas.drawBitmap(masked, alignedToFrame, paint);
             return output;
         } catch (RuntimeException error) {
