@@ -88,6 +88,17 @@ public final class FaceTensorPreprocessor {
         return alignToTemplate(image, landmarks, OnnxFaceSwapModel.FACE_SIZE);
     }
 
+    /** Exact 128x128 landmark template used by ReSwapper's face_align.estimate_norm. */
+    public static float[] getSwap128ReferenceLandmarks() {
+        return new float[] {
+                46.2946f, 51.6963f,
+                81.5318f, 51.5014f,
+                64.0252f, 71.7366f,
+                49.5493f, 92.3655f,
+                78.7299f, 92.2041f
+        };
+    }
+
     private static Bitmap alignToTemplate(Bitmap image, float[] landmarks, int outputSize) {
         Objects.requireNonNull(image, "image");
         if (image.isRecycled() || landmarks == null || landmarks.length != 10) {
@@ -99,14 +110,18 @@ public final class FaceTensorPreprocessor {
             }
         }
 
-        float scale = outputSize / 112.0f;
-        float[] reference = {
-                38.2946f * scale, 51.6963f * scale,
-                73.5318f * scale, 51.5014f * scale,
-                56.0252f * scale, 71.7366f * scale,
-                41.5493f * scale, 92.3655f * scale,
-                70.7299f * scale, 92.2041f * scale
-        };
+        // ReSwapper's 128px training alignment is NOT a 112px template
+        // scaled to 128. Its estimate_norm(128) keeps the ArcFace y values
+        // and shifts every x coordinate by +8 pixels.
+        float[] reference = outputSize == OnnxFaceSwapModel.FACE_SIZE
+                ? getSwap128ReferenceLandmarks()
+                : new float[] {
+                        38.2946f, 51.6963f,
+                        73.5318f, 51.5014f,
+                        56.0252f, 71.7366f,
+                        41.5493f, 92.3655f,
+                        70.7299f, 92.2041f
+                };
         double sourceMeanX = 0, sourceMeanY = 0, targetMeanX = 0, targetMeanY = 0;
         for (int i = 0; i < 5; i++) {
             sourceMeanX += landmarks[i * 2];
