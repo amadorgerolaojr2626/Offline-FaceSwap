@@ -26,6 +26,9 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.List;
@@ -37,7 +40,6 @@ public class MainActivity extends Activity {
     private static final int PICK_SWAP_MODEL = 1003;
     private static final int PICK_ARCFACE_MODEL = 1004;
     private static final int PICK_EMAP = 1005;
-    private static final int PICK_OUTPUT = 1006;
 
     private TextView faceStatus, videoStatus, progressStatus, modelStatus;
     private Button processButton;
@@ -146,6 +148,10 @@ public class MainActivity extends Activity {
         processButton.setText("7. Swap face and export MP4");
         root.addView(processButton, match());
         processButton.setOnClickListener(v -> requestOutputFile());
+        Button privateVideos = new Button(this);
+        privateVideos.setText("View private videos");
+        root.addView(privateVideos, match());
+        privateVideos.setOnClickListener(v -> showPrivateVideos());
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -237,7 +243,7 @@ public class MainActivity extends Activity {
             selectedFaceTimeUs = timeUs;
             progressStatus.setText("Target face selected");
             if (selectionDialog[0] != null) selectionDialog[0].dismiss();
-            createOutputDocument();
+            startPrivateExport();
         });
         container.addView(selector, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, (int) (getResources().getDisplayMetrics().heightPixels * 0.48f)));
@@ -251,12 +257,41 @@ public class MainActivity extends Activity {
         selectionDialog[0].show();
     }
 
-    private void createOutputDocument() {
-        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("video/mp4");
-        intent.putExtra(Intent.EXTRA_TITLE, "Offline-FaceSwap.mp4");
-        startActivityForResult(intent, PICK_OUTPUT);
+    private void startPrivateExport() {
+        File directory = new File(getFilesDir(), "private_videos");
+        if (!directory.exists() && !directory.mkdirs()) {
+            finishWithError(new IllegalStateException("Could not create private video storage."));
+            return;
+        }
+        String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+        File destination = new File(directory, "FaceSwap_" + stamp + ".mp4");
+        startExport(destination);
+    }
+
+    private void showPrivateVideos() {
+        File directory = new File(getFilesDir(), "private_videos");
+        File[] videos = directory.listFiles((dir, name) -> name.toLowerCase(Locale.ROOT).endsWith(".mp4"));
+        if (videos == null || videos.length == 0) {
+            new AlertDialog.Builder(this).setTitle("Private videos")
+                    .setMessage("No finished videos saved yet.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        java.util.Arrays.sort(videos, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        String[] labels = new String[videos.length];
+        for (int i = 0; i < videos.length; i++) {
+            labels[i] = videos[i].getName() + "  •  " + android.text.format.Formatter.formatFileSize(this, videos[i].length());
+        }
+        new AlertDialog.Builder(this).setTitle("Private videos")
+                .setItems(labels, (dialog, which) -> new AlertDialog.Builder(this)
+                        .setTitle(videos[which].getName())
+                        .setMessage("Saved privately inside this app. This file is not placed in Gallery or public Downloads.")
+                        .setNegativeButton("Close", null)
+                        .setNeutralButton("Delete", (d, w) -> {
+                            if (videos[which].delete()) Toast.makeText(this, "Private video deleted.", Toast.LENGTH_SHORT).show();
+                            else Toast.makeText(this, "Could not delete this video.", Toast.LENGTH_SHORT).show();
+                        }).show())
+                .setPositiveButton("Close", null).show();
     }
 
     @Override
@@ -265,9 +300,7 @@ public class MainActivity extends Activity {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri selected = data.getData();
         try {
-            getContentResolver().takePersistableUriPermission(selected,
-                    (requestCode == PICK_OUTPUT ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getContentResolver().takePersistableUriPermission(selected, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (SecurityException ignored) { }
 
         if (requestCode == PICK_FACE) {
@@ -276,8 +309,6 @@ public class MainActivity extends Activity {
         } else if (requestCode == PICK_VIDEO) {
             videoUri = selected;
             videoStatus.setText("Target video selected");
-        } else if (requestCode == PICK_OUTPUT) {
-            startExport(selected);
         } else {
             ModelFileStore.Kind kind;
             if (requestCode == PICK_SWAP_MODEL) kind = ModelFileStore.Kind.SWAP_MODEL;
@@ -350,7 +381,7 @@ public class MainActivity extends Activity {
                 + " | EMAP " + (ModelFileStore.isImported(this, ModelFileStore.Kind.EMAP_MATRIX) ? "ready" : "missing");
     }
 
-    private void startExport(Uri destination) {
+    private void startExport(File destination) {
         processButton.setEnabled(false);
         getSharedPreferences("processing_status", MODE_PRIVATE).edit()
                 .putString("state", "running").putString("message", "Starting video processing…")
@@ -361,7 +392,7 @@ public class MainActivity extends Activity {
         Intent service = new Intent(this, VideoProcessingService.class);
         service.putExtra("face", faceUri.toString());
         service.putExtra("video", videoUri.toString());
-        service.putExtra("destination", destination.toString());
+        service.putExtra("destination_file", destination.getAbsolutePath());
         service.putExtra("face_left", selectedFaceBox[0]);
         service.putExtra("face_top", selectedFaceBox[1]);
         service.putExtra("face_right", selectedFaceBox[2]);
