@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, feature/on-device-video-engine ]
+  pull_request:
+    branches: [ feature/on-device-video-engine ]
 
 jobs:
   build:
