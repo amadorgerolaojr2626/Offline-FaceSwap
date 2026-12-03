@@ -61,8 +61,9 @@ public final class LocalFaceSwapSession implements AutoCloseable {
                     + FaceSwapDiagnostics.tensorSummary("AI generated face", generated);
             swappedFace = bitmapFromNchw(generated);
             lastFaceDiagnostic += "\n" + FaceSwapDiagnostics.bitmapSummary("Generated face before blending", swappedFace);
-            return FaceFrameCompositor.composite(targetFrame, swappedFace,
-                    targetLandmarks, targetFaceContour);
+            // Use the original build's soft elliptical blend instead of the newer
+            // contour mask while retaining the corrected 128px alignment transform.
+            return FaceFrameCompositor.composite(targetFrame, swappedFace, targetLandmarks);
         } finally {
             if (alignedTarget != null && !alignedTarget.isRecycled()) alignedTarget.recycle();
             if (swappedFace != null && !swappedFace.isRecycled()) swappedFace.recycle();
