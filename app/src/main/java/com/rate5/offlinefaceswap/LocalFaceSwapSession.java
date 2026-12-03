@@ -1,15 +1,9 @@
 package com.rate5.offlinefaceswap;
 
 import android.graphics.Bitmap;
-
 import java.io.File;
 
-/**
- * Reusable on-device swap session for video processing.
- * Loads the two ONNX sessions once and computes the source identity once,
- * then reuses them for every target frame. The caller owns all input/output
- * bitmaps; close this session when the video job finishes.
- */
+/** Reusable local swap session. Model weights and user media remain on-device. */
 public final class LocalFaceSwapSession implements AutoCloseable {
     private final ArcFaceIdentityModel identityModel;
     private final OnnxFaceSwapModel swapModel;
@@ -36,20 +30,22 @@ public final class LocalFaceSwapSession implements AutoCloseable {
             }
             swapModel = createdSwap;
         } catch (Exception error) {
-            if (createdSwap != null) {
-                try { createdSwap.close(); } catch (Exception ignored) { }
-            }
+            if (createdSwap != null) try { createdSwap.close(); } catch (Exception ignored) { }
             try { identityModel.close(); } catch (Exception ignored) { }
             throw error;
         }
     }
 
-    /** Process one decoded video frame and return a new composited bitmap. */
     public synchronized Bitmap processFrame(Bitmap targetFrame, float[] targetLandmarks) throws Exception {
+        return processFrame(targetFrame, targetLandmarks, null);
+    }
+
+    public synchronized Bitmap processFrame(Bitmap targetFrame, float[] targetLandmarks,
+                                            float[] targetFaceContour) throws Exception {
         if (closed) throw new IllegalStateException("The face-swap session is already closed.");
         if (targetFrame == null || targetFrame.isRecycled()
                 || targetLandmarks == null || targetLandmarks.length != 10) {
-            throw new IllegalArgumentException("A valid video frame and five target landmarks are required.");
+            throw new IllegalArgumentException("A valid frame and five target landmarks are required.");
         }
         Bitmap alignedTarget = null;
         Bitmap swappedFace = null;
@@ -58,7 +54,8 @@ public final class LocalFaceSwapSession implements AutoCloseable {
             float[] targetTensor = FaceTensorPreprocessor.toRgbNchw(alignedTarget);
             float[] generated = swapModel.swapAlignedFace(targetTensor, mappedSourceIdentity);
             swappedFace = bitmapFromNchw(generated);
-            return FaceFrameCompositor.composite(targetFrame, swappedFace, targetLandmarks);
+            return FaceFrameCompositor.composite(targetFrame, swappedFace,
+                    targetLandmarks, targetFaceContour);
         } finally {
             if (alignedTarget != null && !alignedTarget.isRecycled()) alignedTarget.recycle();
             if (swappedFace != null && !swappedFace.isRecycled()) swappedFace.recycle();
