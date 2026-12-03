@@ -145,7 +145,7 @@ public class MainActivity extends Activity {
             String report = getSharedPreferences("processing_status", MODE_PRIVATE)
                     .getString("face_diagnostics", "No diagnostic yet. Run a face-swap test first.");
             new AlertDialog.Builder(this).setTitle("Private face-output check")
-                    .setMessage(report + "\\n\\nThis report contains numeric image statistics only; no photo or video is saved here.")
+                    .setMessage(report + "\n\nThis report contains numeric image statistics only; no photo or video is saved here.")
                     .setPositiveButton("OK", null).show();
         });
         exportProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
