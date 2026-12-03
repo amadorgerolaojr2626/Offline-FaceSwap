@@ -47,6 +47,30 @@ public final class LocalFaceSwapInference {
         }
     }
 
+    /**
+     * Swaps one detected face and composites it back into a copy of the full frame.
+     * The caller retains ownership of all input bitmaps.
+     */
+    public static Bitmap swapAndCompositeFrame(
+            Bitmap sourceImage,
+            float[] sourceLandmarks,
+            Bitmap targetFrame,
+            float[] targetLandmarks,
+            File arcFaceModel,
+            File swapModel,
+            File emapMatrix) throws Exception {
+        Bitmap swappedAligned = null;
+        try {
+            swappedAligned = swapAlignedFace(sourceImage, sourceLandmarks, targetFrame,
+                    targetLandmarks, arcFaceModel, swapModel, emapMatrix);
+            return FaceFrameCompositor.composite(targetFrame, swappedAligned, targetLandmarks);
+        } finally {
+            if (swappedAligned != null && !swappedAligned.isRecycled()) {
+                swappedAligned.recycle();
+            }
+        }
+    }
+
     private static Bitmap toBitmap(float[] nchw) {
         int side = OnnxFaceSwapModel.FACE_SIZE;
         int plane = side * side;
