@@ -23,7 +23,7 @@ public final class LocalFaceDetector implements AutoCloseable {
         public final float yaw;
         public final float roll;
         public final int trackingId;
-        /** Landmark order: left eye, right eye, nose base, mouth left, mouth right. */
+        /** Landmark order: viewer-left eye, viewer-right eye, nose base, viewer-left mouth, viewer-right mouth. */
         public final float[] fivePointLandmarks;
         /** Flattened x,y coordinates of ML Kit's face-oval contour in source-frame pixels. */
         public final float[] faceContour;
@@ -35,9 +35,12 @@ public final class LocalFaceDetector implements AutoCloseable {
             Integer id = face.getTrackingId();
             trackingId = id == null ? -1 : id;
             float[] points = new float[10];
+            // ArcFace template points are ordered viewer-left to viewer-right.
+            // ML Kit LEFT/RIGHT are from the subject's perspective, so reverse
+            // the eye and mouth corners for a front-facing image.
             int[] types = {
-                    FaceLandmark.LEFT_EYE, FaceLandmark.RIGHT_EYE, FaceLandmark.NOSE_BASE,
-                    FaceLandmark.MOUTH_LEFT, FaceLandmark.MOUTH_RIGHT
+                    FaceLandmark.RIGHT_EYE, FaceLandmark.LEFT_EYE, FaceLandmark.NOSE_BASE,
+                    FaceLandmark.MOUTH_RIGHT, FaceLandmark.MOUTH_LEFT
             };
             for (int i = 0; i < types.length; i++) {
                 FaceLandmark landmark = face.getLandmark(types[i]);
