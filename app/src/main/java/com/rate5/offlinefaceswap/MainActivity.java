@@ -2,6 +2,8 @@ package com.rate5.offlinefaceswap;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -11,13 +13,21 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.InputStream;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 public class MainActivity extends Activity {
     private static final int PICK_FACE = 1001;
     private static final int PICK_VIDEO = 1002;
     private TextView faceStatus;
     private TextView videoStatus;
+    private TextView progressStatus;
+    private Button processButton;
     private Uri faceUri;
     private Uri videoUri;
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -37,7 +47,7 @@ public class MainActivity extends Activity {
         root.addView(title, match());
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Choose a face photo and a video. Media stays on your device.");
+        subtitle.setText("Choose a source face and a target video. Media is processed on this device.");
         subtitle.setTextSize(15);
         subtitle.setTextColor(0xFF555D6D);
         subtitle.setGravity(Gravity.CENTER);
@@ -59,22 +69,19 @@ public class MainActivity extends Activity {
         root.addView(videoStatus, match());
 
         TextView note = new TextView(this);
-        note.setText("Prototype build: the AI face-swap engine is not connected yet. This version checks the app screen and media selection.");
+        note.setText("Local detection test: checks for faces in the selected photo and the video's first frame. Face replacement and video export are still being built.");
         note.setTextSize(13);
         note.setTextColor(0xFF6A5260);
         note.setPadding(4, 28, 4, 20);
         root.addView(note, match());
 
-        Button process = new Button(this);
-        process.setText("Start face swap");
-        root.addView(process, match());
-        process.setOnClickListener(v -> {
-            if (faceUri == null || videoUri == null) {
-                Toast.makeText(this, "Select both a face photo and a video first.", Toast.LENGTH_LONG).show();
-            } else {
-                Toast.makeText(this, "Media selected. The AI processing engine is the next development step.", Toast.LENGTH_LONG).show();
-            }
-        });
+        progressStatus = status("Ready");
+        root.addView(progressStatus, match());
+
+        processButton = new Button(this);
+        processButton.setText("Test local face detection");
+        root.addView(processButton, match());
+        processButton.setOnClickListener(v -> startLocalDetection());
         setContentView(root);
     }
 
@@ -103,6 +110,79 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void startLocalDetection() {
+        if (faceUri == null || videoUri == null) {
+            Toast.makeText(this, "Select both a face photo and a video first.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        processButton.setEnabled(false);
+        progressStatus.setText("Loading media on this device…");
+        final Uri selectedFace = faceUri;
+        final Uri selectedVideo = videoUri;
+        ioExecutor.execute(() -> {
+            Bitmap faceBitmap = null;
+            Bitmap videoFrame = null;
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            try {
+                try (InputStream input = getContentResolver().openInputStream(selectedFace)) {
+                    if (input == null) throw new IllegalStateException("Cannot open the selected face photo.");
+                    faceBitmap = android.graphics.BitmapFactory.decodeStream(input);
+                }
+                if (faceBitmap == null) throw new IllegalStateException("The selected photo could not be decoded.");
+                retriever.setDataSource(this, selectedVideo);
+                videoFrame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                if (videoFrame == null) throw new IllegalStateException("Could not read the video's first frame.");
+                final Bitmap sourceBitmap = faceBitmap;
+                final Bitmap targetFrame = videoFrame;
+                runOnUiThread(() -> detectBoth(sourceBitmap, targetFrame));
+            } catch (Exception error) {
+                if (faceBitmap != null && !faceBitmap.isRecycled()) faceBitmap.recycle();
+                if (videoFrame != null && !videoFrame.isRecycled()) videoFrame.recycle();
+                runOnUiThread(() -> finishWithError(error));
+            } finally {
+                try { retriever.release(); } catch (Exception ignored) { }
+            }
+        });
+    }
+
+    private void detectBoth(Bitmap sourceBitmap, Bitmap targetFrame) {
+        LocalFaceDetector detector = new LocalFaceDetector();
+        progressStatus.setText("Detecting faces locally…");
+        detector.detect(sourceBitmap)
+                .addOnSuccessListener(this, sourceFaces ->
+                        detector.detect(targetFrame)
+                                .addOnSuccessListener(this, targetFaces -> {
+                                    detector.close();
+                                    sourceBitmap.recycle();
+                                    targetFrame.recycle();
+                                    progressStatus.setText("Detection complete");
+                                    processButton.setEnabled(true);
+                                    Toast.makeText(this,
+                                            "Found " + sourceFaces.size() + " face(s) in the photo and "
+                                                    + targetFaces.size() + " face(s) in the first video frame.",
+                                            Toast.LENGTH_LONG).show();
+                                })
+                                .addOnFailureListener(this, error -> {
+                                    detector.close();
+                                    sourceBitmap.recycle();
+                                    targetFrame.recycle();
+                                    finishWithError(error);
+                                }))
+                .addOnFailureListener(this, error -> {
+                    detector.close();
+                    sourceBitmap.recycle();
+                    targetFrame.recycle();
+                    finishWithError(error);
+                });
+    }
+
+    private void finishWithError(Exception error) {
+        processButton.setEnabled(true);
+        progressStatus.setText("Detection failed");
+        Toast.makeText(this, error.getMessage() == null ? "Could not analyze the selected media." : error.getMessage(),
+                Toast.LENGTH_LONG).show();
+    }
+
     private TextView status(String text) {
         TextView view = new TextView(this);
         view.setText(text);
@@ -114,5 +194,11 @@ public class MainActivity extends Activity {
 
     private LinearLayout.LayoutParams match() {
         return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    @Override
+    protected void onDestroy() {
+        ioExecutor.shutdownNow();
+        super.onDestroy();
     }
 }
