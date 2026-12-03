@@ -159,6 +159,14 @@ public class MainActivity extends Activity {
                                             Toast.makeText(this, "A face must be visible in both the photo and the video's first frame.",
                                                     Toast.LENGTH_LONG).show();
                                         } else {
+                                            if (sourceFaces.get(0).fivePointLandmarks == null) {
+                                                throw new IllegalStateException("Could not find all five source-face landmarks. Try a clearer, front-facing photo.");
+                                            }
+                                            Bitmap sourceAligned112 = FaceTensorPreprocessor.alignArcFace112(
+                                                    sourceBitmap, sourceFaces.get(0).fivePointLandmarks);
+                                            float[] sourceArcFaceInput = FaceTensorPreprocessor.toArcFaceNhwc(sourceAligned112);
+                                            sourceAligned112.recycle();
+
                                             Bitmap sourceCrop = FaceTensorPreprocessor.cropFace(
                                                     sourceBitmap, sourceFaces.get(0).bounds, 1.35f);
                                             Bitmap targetCrop = FaceTensorPreprocessor.cropFace(
@@ -167,11 +175,11 @@ public class MainActivity extends Activity {
                                             float[] targetFaceTensor = FaceTensorPreprocessor.toRgbNchw(targetCrop);
                                             sourceCrop.recycle();
                                             targetCrop.recycle();
-                                            progressStatus.setText("Face crops prepared (128 x 128). Identity model still required.");
+                                            progressStatus.setText("Source aligned; 128 x 128 face tensors prepared. Embedding model still required.");
                                             Toast.makeText(this,
                                                     "Detected " + sourceFaces.size() + " source face(s) and "
-                                                            + targetFaces.size() + " target face(s). Prepared both face crops locally. "
-                                                            + "The identity-embedding model is still needed before swapping.",
+                                                            + targetFaces.size() + " target face(s). Aligned the source face and prepared local model inputs. "
+                                                            + "The compatible identity model and its mapping data are still required before swapping.",
                                                     Toast.LENGTH_LONG).show();
                                         }
                                     } catch (Exception preparationError) {
