@@ -77,6 +77,10 @@ public final class VideoProcessingService extends Service {
                             @Override public void onFrame(long ptsUs, Bitmap frame) throws Exception {
                                 exporter.writeFrame(frame, ptsUs);
                             }
+                            @Override public void onDiagnostic(String summary) {
+                                getSharedPreferences("processing_status", MODE_PRIVATE).edit()
+                                        .putString("face_diagnostics", summary).apply();
+                            }
                         });
                 if (frames == 0) throw new IllegalStateException("No video frames were processed.");
                 exporter.finish();
