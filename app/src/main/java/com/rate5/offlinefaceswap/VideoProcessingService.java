@@ -34,9 +34,13 @@ public final class VideoProcessingService extends Service {
         Uri face = Uri.parse(intent.getStringExtra("face"));
         Uri video = Uri.parse(intent.getStringExtra("video"));
         Uri destination = Uri.parse(intent.getStringExtra("destination"));
+        float[] selectedBox = new float[] { intent.getFloatExtra("face_left", -1f),
+                intent.getFloatExtra("face_top", -1f), intent.getFloatExtra("face_right", -1f),
+                intent.getFloatExtra("face_bottom", -1f) };
+        long selectedTimeUs = intent.getLongExtra("face_time_us", 0L);
         startAsForeground();
         acquireWakeLock();
-        new Thread(() -> process(face, video, destination, startId), "offline-faceswap").start();
+        new Thread(() -> process(face, video, destination, selectedBox, selectedTimeUs, startId), "offline-faceswap").start();
         return START_NOT_STICKY;
     }
 
@@ -51,13 +55,13 @@ public final class VideoProcessingService extends Service {
         }
     }
 
-    private void process(Uri face, Uri video, Uri destination, int startId) {
+    private void process(Uri face, Uri video, Uri destination, float[] selectedBox, long selectedTimeUs, int startId) {
         File temporary = new File(getCacheDir(), "faceswap-export.mp4");
         if (temporary.exists()) temporary.delete();
         try {
             VideoFrameProcessor processor = new VideoFrameProcessor(this);
             try (Mp4VideoExporter exporter = new Mp4VideoExporter(this, video, temporary)) {
-                int frames = processor.process(face, video,
+                int frames = processor.process(face, video, selectedBox, selectedTimeUs,
                         ModelFileStore.getFile(this, ModelFileStore.Kind.ARCFACE_MODEL),
                         ModelFileStore.getFile(this, ModelFileStore.Kind.SWAP_MODEL),
                         ModelFileStore.getFile(this, ModelFileStore.Kind.EMAP_MATRIX),
