@@ -159,23 +159,24 @@ public class MainActivity extends Activity {
                                             Toast.makeText(this, "A face must be visible in both the photo and the video's first frame.",
                                                     Toast.LENGTH_LONG).show();
                                         } else {
-                                            if (sourceFaces.get(0).fivePointLandmarks == null) {
-                                                throw new IllegalStateException("Could not find all five source-face landmarks. Try a clearer, front-facing photo.");
+                                            if (sourceFaces.get(0).fivePointLandmarks == null
+                                                    || targetFaces.get(0).fivePointLandmarks == null) {
+                                                throw new IllegalStateException("Could not find all five face landmarks. Try clearer, front-facing images.");
                                             }
                                             Bitmap sourceAligned112 = FaceTensorPreprocessor.alignArcFace112(
                                                     sourceBitmap, sourceFaces.get(0).fivePointLandmarks);
                                             float[] sourceArcFaceInput = FaceTensorPreprocessor.toArcFaceNhwc(sourceAligned112);
                                             sourceAligned112.recycle();
 
-                                            Bitmap sourceCrop = FaceTensorPreprocessor.cropFace(
-                                                    sourceBitmap, sourceFaces.get(0).bounds, 1.35f);
-                                            Bitmap targetCrop = FaceTensorPreprocessor.cropFace(
-                                                    targetFrame, targetFaces.get(0).bounds, 1.35f);
-                                            float[] sourceFaceTensor = FaceTensorPreprocessor.toRgbNchw(sourceCrop);
-                                            float[] targetFaceTensor = FaceTensorPreprocessor.toRgbNchw(targetCrop);
-                                            sourceCrop.recycle();
-                                            targetCrop.recycle();
-                                            progressStatus.setText("Source aligned; 128 x 128 face tensors prepared. Embedding model still required.");
+                                            Bitmap sourceAligned128 = FaceTensorPreprocessor.alignSwap128(
+                                                    sourceBitmap, sourceFaces.get(0).fivePointLandmarks);
+                                            Bitmap targetAligned128 = FaceTensorPreprocessor.alignSwap128(
+                                                    targetFrame, targetFaces.get(0).fivePointLandmarks);
+                                            float[] sourceFaceTensor = FaceTensorPreprocessor.toRgbNchw(sourceAligned128);
+                                            float[] targetFaceTensor = FaceTensorPreprocessor.toRgbNchw(targetAligned128);
+                                            sourceAligned128.recycle();
+                                            targetAligned128.recycle();
+                                            progressStatus.setText("Five-point alignment complete; 112px identity and 128px swap inputs prepared. Model weights still required.");
                                             Toast.makeText(this,
                                                     "Detected " + sourceFaces.size() + " source face(s) and "
                                                             + targetFaces.size() + " target face(s). Aligned the source face and prepared local model inputs. "
