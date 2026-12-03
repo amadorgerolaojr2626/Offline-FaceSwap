@@ -1,6 +1,7 @@
 package com.rate5.offlinefaceswap;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
@@ -9,6 +10,7 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -20,6 +22,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.List;
+import com.google.android.gms.tasks.Tasks;
 
 public class MainActivity extends Activity {
     private static final int PICK_FACE = 1001;
@@ -32,6 +36,8 @@ public class MainActivity extends Activity {
     private TextView faceStatus, videoStatus, progressStatus, modelStatus;
     private Button processButton;
     private Uri faceUri, videoUri;
+    private float[] selectedFaceBox;
+    private long selectedFaceTimeUs;
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
 
     @Override
@@ -130,6 +136,88 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Import all three compatible AI model files first.", Toast.LENGTH_LONG).show();
             return;
         }
+        showFaceSelectionPreview();
+    }
+
+    private void showFaceSelectionPreview() {
+        progressStatus.setText("Finding faces in the video preview…");
+        ioExecutor.execute(() -> {
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            LocalFaceDetector detector = new LocalFaceDetector();
+            Bitmap preview = null;
+            List<LocalFaceDetector.Detection> found = null;
+            long previewTimeUs = 0L;
+            try {
+                retriever.setDataSource(this, videoUri);
+                for (long t = 0; t <= 10_000_000L; t += 500_000L) {
+                    Bitmap frame = retriever.getFrameAtTime(t, MediaMetadataRetriever.OPTION_CLOSEST);
+                    if (frame == null) continue;
+                    List<LocalFaceDetector.Detection> detections = Tasks.await(detector.detect(frame));
+                    boolean usable = false;
+                    for (LocalFaceDetector.Detection d : detections) {
+                        if (d.fivePointLandmarks != null) { usable = true; break; }
+                    }
+                    if (usable) {
+                        preview = frame;
+                        found = detections;
+                        previewTimeUs = t;
+                        break;
+                    }
+                    frame.recycle();
+                }
+            } catch (Exception error) {
+                if (preview != null && !preview.isRecycled()) preview.recycle();
+                runOnUiThread(() -> finishWithError(error));
+            } finally {
+                detector.close();
+                try { retriever.release(); } catch (Exception ignored) { }
+            }
+            if (preview == null || found == null) {
+                runOnUiThread(() -> {
+                    progressStatus.setText("No selectable face found in the first 10 seconds.");
+                    Toast.makeText(this, "Try a video where the person is visible near the beginning.", Toast.LENGTH_LONG).show();
+                });
+                return;
+            }
+            Bitmap previewBitmap = preview;
+            List<LocalFaceDetector.Detection> previewFaces = found;
+            long chosenTimeUs = previewTimeUs;
+            runOnUiThread(() -> showFaceSelectionDialog(previewBitmap, previewFaces, chosenTimeUs));
+        });
+    }
+
+    private void showFaceSelectionDialog(Bitmap preview, List<LocalFaceDetector.Detection> faces, long timeUs) {
+        TextView instruction = new TextView(this);
+        instruction.setText("Tap the face you want to replace. Numbered boxes show detected faces.");
+        instruction.setTextSize(16);
+        instruction.setPadding(24, 20, 24, 16);
+        FrameLayout container = new FrameLayout(this);
+        FaceSelectionView selector = new FaceSelectionView(this, preview, faces, face -> {
+            selectedFaceBox = new float[] {
+                    face.bounds.left / (float) preview.getWidth(),
+                    face.bounds.top / (float) preview.getHeight(),
+                    face.bounds.right / (float) preview.getWidth(),
+                    face.bounds.bottom / (float) preview.getHeight()
+            };
+            selectedFaceTimeUs = timeUs;
+            progressStatus.setText("Target face selected");
+            new AlertDialog.Builder(this).setMessage("Selected face " + (faces.indexOf(face) + 1) + ". Continue to choose the output file?")
+                    .setPositiveButton("Continue", (d, which) -> createOutputDocument())
+                    .setNegativeButton("Cancel", null).show();
+        });
+        container.addView(selector, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) (getResources().getDisplayMetrics().heightPixels * 0.48f)));
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.addView(instruction, match());
+        content.addView(container);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Select target face")
+                .setView(content).setNegativeButton("Cancel", null).create();
+        dialog.setOnDismissListener(d -> { if (!preview.isRecycled()) preview.recycle(); });
+        dialog.show();
+    }
+
+    private void createOutputDocument() {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("video/mp4");
@@ -235,6 +323,11 @@ public class MainActivity extends Activity {
         service.putExtra("face", faceUri.toString());
         service.putExtra("video", videoUri.toString());
         service.putExtra("destination", destination.toString());
+        service.putExtra("face_left", selectedFaceBox[0]);
+        service.putExtra("face_top", selectedFaceBox[1]);
+        service.putExtra("face_right", selectedFaceBox[2]);
+        service.putExtra("face_bottom", selectedFaceBox[3]);
+        service.putExtra("face_time_us", selectedFaceTimeUs);
         try {
             startForegroundService(service);
             Toast.makeText(this, "Background processing started. You can turn off the screen.", Toast.LENGTH_LONG).show();
