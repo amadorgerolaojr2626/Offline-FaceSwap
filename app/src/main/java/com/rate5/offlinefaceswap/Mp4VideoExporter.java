@@ -36,6 +36,7 @@ public final class Mp4VideoExporter implements AutoCloseable {
     private int width;
     private int height;
     private int colorFormat;
+    private MediaCodecInfo selectedEncoderInfo;
 
     public Mp4VideoExporter(Context context, Uri sourceVideo, File outputFile) {
         this.context = context.getApplicationContext();
@@ -78,7 +79,7 @@ public final class Mp4VideoExporter implements AutoCloseable {
         format.setInteger(MediaFormat.KEY_BIT_RATE, Math.min(12_000_000, Math.max(1_500_000, width * height * 4)));
         format.setInteger(MediaFormat.KEY_FRAME_RATE, 15);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
-        encoder = MediaCodec.createEncoderByType(MIME);
+        encoder = MediaCodec.createByCodecName(selectedEncoderInfo.getName());
         encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         encoder.start();
         encoderStarted = true;
@@ -91,7 +92,11 @@ public final class Mp4VideoExporter implements AutoCloseable {
             if (!info.isEncoder()) continue;
             for (String type : info.getSupportedTypes()) {
                 if (MIME.equalsIgnoreCase(type)) {
-                    try { return info.getCapabilitiesForType(type); } catch (Exception ignored) { }
+                    try {
+                        MediaCodecInfo.CodecCapabilities capabilities = info.getCapabilitiesForType(type);
+                        selectedEncoderInfo = info;
+                        return capabilities;
+                    } catch (Exception ignored) { }
                 }
             }
         }
