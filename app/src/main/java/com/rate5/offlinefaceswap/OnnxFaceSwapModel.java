@@ -1,6 +1,8 @@
 package com.rate5.offlinefaceswap;
 
+import ai.onnxruntime.NodeInfo;
 import ai.onnxruntime.OnnxTensor;
+import ai.onnxruntime.TensorInfo;
 import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtSession;
 
@@ -22,12 +24,11 @@ import java.util.Map;
 public final class OnnxFaceSwapModel implements AutoCloseable {
     public static final int FACE_SIZE = 128;
     public static final int EMBEDDING_SIZE = 512;
-    private static final String TARGET_INPUT = "target";
-    private static final String SOURCE_INPUT = "source";
-    private static final String OUTPUT = "output";
-
     private final OrtEnvironment environment;
     private final OrtSession session;
+    private final String targetInputName;
+    private final String sourceInputName;
+    private final String outputName;
 
     public OnnxFaceSwapModel(File modelFile) throws Exception {
         if (modelFile == null || !modelFile.isFile() || modelFile.length() == 0) {
@@ -44,13 +45,39 @@ public final class OnnxFaceSwapModel implements AutoCloseable {
             options.close();
         }
 
-        if (!session.getInputNames().contains(TARGET_INPUT)
-                || !session.getInputNames().contains(SOURCE_INPUT)
-                || !session.getOutputNames().contains(OUTPUT)) {
+        String foundTarget = null;
+        String foundSource = null;
+        for (Map.Entry<String, NodeInfo> entry : session.getInputInfo().entrySet()) {
+            if (!(entry.getValue().getInfo() instanceof TensorInfo)) continue;
+            long[] shape = ((TensorInfo) entry.getValue().getInfo()).getShape();
+            if (isTargetShape(shape)) foundTarget = entry.getKey();
+            else if (isSourceShape(shape)) foundSource = entry.getKey();
+        }
+        if (foundTarget == null || foundSource == null || session.getOutputNames().isEmpty()) {
             session.close();
             throw new IllegalArgumentException(
-                    "The selected ONNX file is not a compatible face-swap model.");
+                    "Incompatible swap model. Expected RGB 128x128 target and 512-value identity inputs.");
         }
+        targetInputName = foundTarget;
+        sourceInputName = foundSource;
+        outputName = session.getOutputNames().iterator().next();
+    }
+
+
+    private static boolean dimensionMatches(long actual, long expected) {
+        return actual < 0 || actual == expected;
+    }
+
+    private static boolean isTargetShape(long[] shape) {
+        return shape.length == 4 && dimensionMatches(shape[0], 1)
+                && dimensionMatches(shape[1], 3)
+                && dimensionMatches(shape[2], FACE_SIZE)
+                && dimensionMatches(shape[3], FACE_SIZE);
+    }
+
+    private static boolean isSourceShape(long[] shape) {
+        return shape.length == 2 && dimensionMatches(shape[0], 1)
+                && dimensionMatches(shape[1], EMBEDDING_SIZE);
     }
 
     /**
@@ -73,11 +100,11 @@ public final class OnnxFaceSwapModel implements AutoCloseable {
              OnnxTensor sourceTensor = OnnxTensor.createTensor(
                      environment, FloatBuffer.wrap(sourceEmbedding), sourceShape)) {
             Map<String, OnnxTensor> inputs = new HashMap<>();
-            inputs.put(TARGET_INPUT, targetTensor);
-            inputs.put(SOURCE_INPUT, sourceTensor);
+            inputs.put(targetInputName, targetTensor);
+            inputs.put(sourceInputName, sourceTensor);
 
             try (OrtSession.Result result = session.run(inputs)) {
-                Object value = result.get(OUTPUT).orElseThrow(
+                Object value = result.get(outputName).orElseThrow(
                         () -> new IllegalStateException("The model did not return its output tensor.")
                 ).getValue();
                 float[][][][] batch = (float[][][][]) value;
