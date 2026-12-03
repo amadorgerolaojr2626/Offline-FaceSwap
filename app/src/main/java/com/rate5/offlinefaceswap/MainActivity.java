@@ -230,50 +230,18 @@ public class MainActivity extends Activity {
 
     private void startExport(Uri destination) {
         processButton.setEnabled(false);
-        progressStatus.setText("Preparing local video swap…");
-        final Uri selectedFace = faceUri;
-        final Uri selectedVideo = videoUri;
-        ioExecutor.execute(() -> {
-            File temporary = new File(getCacheDir(), "faceswap-export.mp4");
-            if (temporary.exists()) temporary.delete();
-            try {
-                VideoFrameProcessor processor = new VideoFrameProcessor(this);
-                try (Mp4VideoExporter exporter = new Mp4VideoExporter(this, selectedVideo, temporary)) {
-                    int frames = processor.process(selectedFace, selectedVideo,
-                            ModelFileStore.getFile(this, ModelFileStore.Kind.ARCFACE_MODEL),
-                            ModelFileStore.getFile(this, ModelFileStore.Kind.SWAP_MODEL),
-                            ModelFileStore.getFile(this, ModelFileStore.Kind.EMAP_MATRIX),
-                            new VideoFrameProcessor.Listener() {
-                                @Override public void onProgress(int completed, int total) {
-                                    runOnUiThread(() -> progressStatus.setText(
-                                            "Swapping and encoding frames: " + completed + " / " + total));
-                                }
-                                @Override public void onFrame(long ptsUs, Bitmap frame) throws Exception {
-                                    exporter.writeFrame(frame, ptsUs);
-                                }
-                            });
-                    if (frames == 0) throw new IllegalStateException("No video frames were processed.");
-                    exporter.finish();
-                }
-                try (InputStream input = new FileInputStream(temporary);
-                     OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
-                    if (output == null) throw new IllegalStateException("Could not open the selected MP4 destination.");
-                    byte[] buffer = new byte[1024 * 1024];
-                    int count;
-                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-                    output.flush();
-                }
-                temporary.delete();
-                runOnUiThread(() -> {
-                    progressStatus.setText("MP4 export completed on this device.");
-                    processButton.setEnabled(true);
-                    Toast.makeText(this, "Face-swap video saved.", Toast.LENGTH_LONG).show();
-                });
-            } catch (Exception error) {
-                temporary.delete();
-                runOnUiThread(() -> finishWithError(error));
-            }
-        });
+        progressStatus.setText("Processing in background. Check the notification for progress.");
+        Intent service = new Intent(this, VideoProcessingService.class);
+        service.putExtra("face", faceUri.toString());
+        service.putExtra("video", videoUri.toString());
+        service.putExtra("destination", destination.toString());
+        try {
+            startForegroundService(service);
+            Toast.makeText(this, "Background processing started. You can turn off the screen.", Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            processButton.setEnabled(true);
+            finishWithError(error);
+        }
     }
 
     private void finishWithError(Exception error) {
