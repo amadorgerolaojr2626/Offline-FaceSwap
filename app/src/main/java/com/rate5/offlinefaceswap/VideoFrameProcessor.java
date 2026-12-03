@@ -33,10 +33,10 @@ public final class VideoFrameProcessor {
         cancelled.set(true);
     }
 
-    public int process(Uri sourcePhoto, Uri targetVideo, File arcFaceModel,
-                       File swapModel, File emapFile, Listener listener) throws Exception {
-        if (sourcePhoto == null || targetVideo == null || listener == null) {
-            throw new IllegalArgumentException("A source photo, target video, and frame listener are required.");
+    public int process(Uri sourcePhoto, Uri targetVideo, float[] selectedFaceBox, long selectedFaceTimeUs,
+                       File arcFaceModel, File swapModel, File emapFile, Listener listener) throws Exception {
+        if (sourcePhoto == null || targetVideo == null || listener == null || selectedFaceBox == null || selectedFaceBox.length != 4) {
+            throw new IllegalArgumentException("A source photo, target video, selected target face, and frame listener are required.");
         }
 
         Bitmap sourceBitmap;
@@ -78,8 +78,8 @@ public final class VideoFrameProcessor {
             try (LocalFaceSwapSession session = new LocalFaceSwapSession(
                     sourceBitmap, sourceFaces.get(0).fivePointLandmarks,
                     arcFaceModel, swapModel, emapFile)) {
-                Integer lockedTrackId = null;
-                boolean trackLockEstablished = false;
+                float[] lastBox = null;
+                boolean selectionMatched = false;
                 for (long timeUs = 0; timeUs < durationMs * 1000L; timeUs += intervalUs) {
                     if (cancelled.get()) break;
                     Bitmap decoded = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
@@ -87,27 +87,24 @@ public final class VideoFrameProcessor {
 
                     Bitmap output = decoded;
                     try {
-                        List<LocalFaceDetector.Detection> faces = Tasks.await(detector.detect(decoded));
-                        LocalFaceDetector.Detection selected;
-                        if (!trackLockEstablished) {
-                            selected = chooseInitialFace(faces);
-                            if (selected != null && selected.trackingId >= 0) {
-                                lockedTrackId = selected.trackingId;
-                                trackLockEstablished = true;
-                            } else {
-                                // Without a detector track ID, fail closed rather than
-                                // silently following a different person in later frames.
-                                selected = null;
+                        if (timeUs >= selectedFaceTimeUs) {
+                            List<LocalFaceDetector.Detection> faces = Tasks.await(detector.detect(decoded));
+                            LocalFaceDetector.Detection selected = chooseSelectedFace(
+                                    faces, lastBox == null ? selectedFaceBox : lastBox,
+                                    decoded.getWidth(), decoded.getHeight(), !selectionMatched);
+                            if (selected != null && selected.fivePointLandmarks != null) {
+                                output = session.processFrame(decoded, selected.fivePointLandmarks, selected.faceContour);
+                                lastBox = new float[] {
+                                        selected.bounds.left / (float) decoded.getWidth(),
+                                        selected.bounds.top / (float) decoded.getHeight(),
+                                        selected.bounds.right / (float) decoded.getWidth(),
+                                        selected.bounds.bottom / (float) decoded.getHeight()
+                                };
+                                selectionMatched = true;
                             }
-                        } else {
-                            selected = findTrack(faces, lockedTrackId);
                         }
-
-                        if (selected != null && selected.fivePointLandmarks != null) {
-                            output = session.processFrame(decoded, selected.fivePointLandmarks, selected.faceContour);
-                        }
-                        // If the tracked face is occluded or not detected, keep the
-                        // original frame. Never jump to the nearest other face.
+                        // Frames before the chosen preview time remain unchanged. If
+                        // the selected face is lost, do not switch to another person.
                         listener.onFrame(timeUs, output);
                         processed++;
                         listener.onProgress(processed, totalFrames);
@@ -149,3 +146,42 @@ public final class VideoFrameProcessor {
         return null;
     }
 }
+    private static LocalFaceDetector.Detection chooseSelectedFace(
+            List<LocalFaceDetector.Detection> faces, float[] reference,
+            int frameWidth, int frameHeight, boolean initial) {
+        LocalFaceDetector.Detection best = null;
+        float bestScore = Float.MAX_VALUE;
+        float refCx = (reference[0] + reference[2]) * 0.5f;
+        float refCy = (reference[1] + reference[3]) * 0.5f;
+        float refW = Math.max(0.001f, reference[2] - reference[0]);
+        float refH = Math.max(0.001f, reference[3] - reference[1]);
+        for (LocalFaceDetector.Detection face : faces) {
+            if (face.fivePointLandmarks == null) continue;
+            float l = face.bounds.left / (float) frameWidth;
+            float t = face.bounds.top / (float) frameHeight;
+            float r = face.bounds.right / (float) frameWidth;
+            float b = face.bounds.bottom / (float) frameHeight;
+            float cx = (l + r) * 0.5f, cy = (t + b) * 0.5f;
+            float dx = cx - refCx, dy = cy - refCy;
+            float distance = (float) Math.sqrt(dx * dx + dy * dy);
+            float sizePenalty = Math.abs((r - l) - refW) + Math.abs((b - t) - refH);
+            float score = distance + sizePenalty * 0.25f;
+            float iou = intersectionOverUnion(reference, new float[] {l, t, r, b});
+            if (initial && iou < 0.02f && distance > 0.12f) continue;
+            float maxDistance = initial ? 0.12f : Math.max(0.08f, Math.max(refW, refH) * 1.4f);
+            if (!initial && distance > maxDistance) continue;
+            if (score < bestScore) { bestScore = score; best = face; }
+        }
+        return best;
+    }
+
+    private static float intersectionOverUnion(float[] a, float[] b) {
+        float left = Math.max(a[0], b[0]), top = Math.max(a[1], b[1]);
+        float right = Math.min(a[2], b[2]), bottom = Math.min(a[3], b[3]);
+        float intersection = Math.max(0f, right - left) * Math.max(0f, bottom - top);
+        float areaA = Math.max(0f, a[2] - a[0]) * Math.max(0f, a[3] - a[1]);
+        float areaB = Math.max(0f, b[2] - b[0]) * Math.max(0f, b[3] - b[1]);
+        float union = areaA + areaB - intersection;
+        return union <= 0f ? 0f : intersection / union;
+    }
+
