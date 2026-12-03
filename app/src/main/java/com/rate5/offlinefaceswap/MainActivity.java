@@ -20,6 +20,8 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.VideoView;
+import android.widget.MediaController;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -282,16 +284,66 @@ public class MainActivity extends Activity {
         for (int i = 0; i < videos.length; i++) {
             labels[i] = videos[i].getName() + "  •  " + android.text.format.Formatter.formatFileSize(this, videos[i].length());
         }
-        new AlertDialog.Builder(this).setTitle("Private videos")
-                .setItems(labels, (dialog, which) -> new AlertDialog.Builder(this)
-                        .setTitle(videos[which].getName())
-                        .setMessage("Saved privately inside this app. This file is not placed in Gallery or public Downloads.")
-                        .setNegativeButton("Close", null)
-                        .setNeutralButton("Delete", (d, w) -> {
-                            if (videos[which].delete()) Toast.makeText(this, "Private video deleted.", Toast.LENGTH_SHORT).show();
-                            else Toast.makeText(this, "Could not delete this video.", Toast.LENGTH_SHORT).show();
-                        }).show())
-                .setPositiveButton("Close", null).show();
+        new AlertDialog.Builder(this).setTitle("Private videos — tap to play")
+                .setItems(labels, (dialog, which) -> showPrivateVideoPlayer(videos[which]))
+                .setNegativeButton("Close", null).show();
+    }
+
+    private void showPrivateVideoPlayer(File videoFile) {
+        if (videoFile == null || !videoFile.isFile() || videoFile.length() == 0L) {
+            Toast.makeText(this, "This private video is missing or empty.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        VideoView videoView = new VideoView(this);
+        FrameLayout playerContainer = new FrameLayout(this);
+        playerContainer.setBackgroundColor(0xFF000000);
+        int height = (int) (getResources().getDisplayMetrics().heightPixels * 0.48f);
+        playerContainer.addView(videoView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, height));
+
+        MediaController controls = new MediaController(this);
+        controls.setAnchorView(videoView);
+        videoView.setMediaController(controls);
+
+        AlertDialog playerDialog = new AlertDialog.Builder(this)
+                .setTitle(videoFile.getName())
+                .setView(playerContainer)
+                .setPositiveButton("Close", (dialog, which) -> {
+                    videoView.stopPlayback();
+                })
+                .setNeutralButton("Delete", (dialog, which) -> {
+                    videoView.stopPlayback();
+                    if (videoFile.delete()) {
+                        Toast.makeText(this, "Private video deleted.", Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(this, "Could not delete this video.", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .create();
+
+        videoView.setOnPreparedListener(mediaPlayer -> {
+            mediaPlayer.setOnVideoSizeChangedListener((mp, width, videoHeight) -> {
+                android.view.ViewGroup.LayoutParams params = videoView.getLayoutParams();
+                if (params != null && width > 0 && videoHeight > 0) {
+                    int maxHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.48f);
+                    int displayWidth = getResources().getDisplayMetrics().widthPixels - 48;
+                    float ratio = Math.min(displayWidth / (float) width, maxHeight / (float) videoHeight);
+                    params.width = Math.max(1, (int) (width * ratio));
+                    params.height = Math.max(1, (int) (videoHeight * ratio));
+                    videoView.setLayoutParams(params);
+                }
+            });
+            mediaPlayer.setLooping(false);
+            videoView.start();
+        });
+        videoView.setOnErrorListener((mp, what, extra) -> {
+            Toast.makeText(this, "Cannot play this MP4. The export may be incomplete or use an unsupported codec.", Toast.LENGTH_LONG).show();
+            return true;
+        });
+        playerDialog.setOnDismissListener(dialog -> videoView.stopPlayback());
+        playerDialog.show();
+        videoView.setVideoPath(videoFile.getAbsolutePath());
     }
 
     @Override
