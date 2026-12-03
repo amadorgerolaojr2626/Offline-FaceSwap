@@ -74,17 +74,22 @@ public final class VideoFrameProcessor {
                 throw new IllegalStateException("No complete five-point face was found in the source photo.");
             }
 
+            long anchorTimeUs = Math.max(0L, Math.min(selectedFaceTimeUs, durationMs * 1000L - 1L));
+            float[] startBox = trackSelectedFaceBackToStart(
+                    retriever, detector, selectedFaceBox, anchorTimeUs, intervalUs);
             try (LocalFaceSwapSession session = new LocalFaceSwapSession(
                     sourceBitmap, sourceFace.fivePointLandmarks, arcFaceModel, swapModel, emapFile)) {
-                float[] lastBox = null;
-                boolean selectionMatched = false;
+                float[] lastBox = startBox;
+                boolean selectionMatched = startBox != null;
                 for (long timeUs = 0; timeUs < durationMs * 1000L; timeUs += intervalUs) {
                     if (cancelled.get()) break;
                     Bitmap decoded = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
                     if (decoded == null) continue;
                     Bitmap output = decoded;
                     try {
-                        if (timeUs >= selectedFaceTimeUs) {
+                        // Track backward from the user's selected preview frame, then process forward
+                        // from the beginning so the selected person is not intentionally skipped.
+                        if (lastBox != null || timeUs >= anchorTimeUs) {
                             List<LocalFaceDetector.Detection> faces = Tasks.await(detector.detect(decoded));
                             LocalFaceDetector.Detection selected = chooseSelectedFace(
                                     faces, lastBox == null ? selectedFaceBox : lastBox,
@@ -98,9 +103,11 @@ public final class VideoFrameProcessor {
                                         selected.bounds.bottom / (float) decoded.getHeight()
                                 };
                                 selectionMatched = true;
+                            } else if (timeUs < anchorTimeUs) {
+                                lastBox = null;
+                                selectionMatched = false;
                             }
                         }
-                        // Do not swap before the preview timestamp or jump to another face if tracking is lost.
                         listener.onFrame(timeUs, output);
                         processed++;
                         listener.onProgress(processed, totalFrames);
@@ -116,6 +123,43 @@ public final class VideoFrameProcessor {
             detector.close();
             try { retriever.release(); } catch (Exception ignored) { }
         }
+    }
+
+    /**
+     * Walks backward from the exact preview timestamp to estimate the selected face's
+     * bounding box at the start of the clip. This lets the forward export include
+     * frames before the preview frame without guessing a different person's identity.
+     */
+    private static float[] trackSelectedFaceBackToStart(
+            MediaMetadataRetriever retriever, LocalFaceDetector detector,
+            float[] selectedBox, long anchorTimeUs, long intervalUs) throws Exception {
+        float[] lastBox = selectedBox.clone();
+        long timeUs = anchorTimeUs;
+        while (timeUs >= 0L) {
+            Bitmap frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
+            if (frame != null) {
+                try {
+                    List<LocalFaceDetector.Detection> faces = Tasks.await(detector.detect(frame));
+                    LocalFaceDetector.Detection match = chooseSelectedFace(
+                            faces, lastBox, frame.getWidth(), frame.getHeight(), timeUs == anchorTimeUs);
+                    if (match != null) {
+                        lastBox = new float[] {
+                                match.bounds.left / (float) frame.getWidth(),
+                                match.bounds.top / (float) frame.getHeight(),
+                                match.bounds.right / (float) frame.getWidth(),
+                                match.bounds.bottom / (float) frame.getHeight()
+                        };
+                    } else if (timeUs == 0L) {
+                        return null;
+                    }
+                } finally {
+                    if (!frame.isRecycled()) frame.recycle();
+                }
+            }
+            if (timeUs == 0L) break;
+            timeUs = Math.max(0L, timeUs - intervalUs);
+        }
+        return lastBox;
     }
 
     private static LocalFaceDetector.Detection chooseSelectedFace(
