@@ -213,8 +213,8 @@ public class MainActivity extends Activity {
         content.addView(container);
         selectionDialog[0] = new AlertDialog.Builder(this).setTitle("Select target face")
                 .setView(content).setNegativeButton("Cancel", null).create();
-        dialog.setOnDismissListener(d -> { if (!preview.isRecycled()) preview.recycle(); });
-        dialog.show();
+        selectionDialog[0].setOnDismissListener(d -> { if (!preview.isRecycled()) preview.recycle(); });
+        selectionDialog[0].show();
     }
 
     private void createOutputDocument() {
