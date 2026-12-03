@@ -7,6 +7,7 @@ import android.graphics.Rect;
 import com.google.android.gms.tasks.Task;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.face.Face;
+import com.google.mlkit.vision.face.FaceContour;
 import com.google.mlkit.vision.face.FaceDetection;
 import com.google.mlkit.vision.face.FaceDetectorOptions;
 import com.google.mlkit.vision.face.FaceLandmark;
@@ -15,22 +16,24 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/**
- * Local face detection and five-point landmark extraction.
- * Images are processed on-device by the bundled ML Kit model.
- */
+/** Local face detection, identity tracking, and dense contour extraction. */
 public final class LocalFaceDetector implements AutoCloseable {
     public static final class Detection {
         public final Rect bounds;
         public final float yaw;
         public final float roll;
+        public final int trackingId;
         /** Landmark order: left eye, right eye, nose base, mouth left, mouth right. */
         public final float[] fivePointLandmarks;
+        /** Flattened x,y coordinates of ML Kit's face-oval contour in source-frame pixels. */
+        public final float[] faceContour;
 
         private Detection(Face face) {
             bounds = new Rect(face.getBoundingBox());
             yaw = face.getHeadEulerAngleY();
             roll = face.getHeadEulerAngleZ();
+            Integer id = face.getTrackingId();
+            trackingId = id == null ? -1 : id;
             float[] points = new float[10];
             int[] types = {
                     FaceLandmark.LEFT_EYE, FaceLandmark.RIGHT_EYE, FaceLandmark.NOSE_BASE,
@@ -47,6 +50,18 @@ public final class LocalFaceDetector implements AutoCloseable {
                 points[i * 2 + 1] = p.y;
             }
             fivePointLandmarks = points;
+
+            List<PointF> contour = face.getContour(FaceContour.FACE) == null
+                    ? null : face.getContour(FaceContour.FACE).getPoints();
+            if (contour == null || contour.size() < 8) {
+                faceContour = null;
+            } else {
+                faceContour = new float[contour.size() * 2];
+                for (int i = 0; i < contour.size(); i++) {
+                    faceContour[i * 2] = contour.get(i).x;
+                    faceContour[i * 2 + 1] = contour.get(i).y;
+                }
+            }
         }
     }
 
@@ -57,7 +72,7 @@ public final class LocalFaceDetector implements AutoCloseable {
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
                 .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
                 .setContourMode(FaceDetectorOptions.CONTOUR_MODE_ALL)
-                .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
+                .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
                 .enableTracking()
                 .build();
         detector = FaceDetection.getClient(options);
