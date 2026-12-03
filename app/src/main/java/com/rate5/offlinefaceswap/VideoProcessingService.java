@@ -15,6 +15,7 @@ import android.os.PowerManager;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.OutputStream;
+import java.io.FileOutputStream;
 
 public final class VideoProcessingService extends Service {
     private static final String CHANNEL = "video_processing";
@@ -33,14 +34,14 @@ public final class VideoProcessingService extends Service {
         }
         Uri face = Uri.parse(intent.getStringExtra("face"));
         Uri video = Uri.parse(intent.getStringExtra("video"));
-        Uri destination = Uri.parse(intent.getStringExtra("destination"));
+        String destinationPath = intent.getStringExtra("destination_file");
         float[] selectedBox = new float[] { intent.getFloatExtra("face_left", -1f),
                 intent.getFloatExtra("face_top", -1f), intent.getFloatExtra("face_right", -1f),
                 intent.getFloatExtra("face_bottom", -1f) };
         long selectedTimeUs = intent.getLongExtra("face_time_us", 0L);
         startAsForeground();
         acquireWakeLock();
-        new Thread(() -> process(face, video, destination, selectedBox, selectedTimeUs, startId), "offline-faceswap").start();
+        new Thread(() -> process(face, video, destinationPath, selectedBox, selectedTimeUs, startId), "offline-faceswap").start();
         return START_NOT_STICKY;
     }
 
@@ -55,7 +56,7 @@ public final class VideoProcessingService extends Service {
         }
     }
 
-    private void process(Uri face, Uri video, Uri destination, float[] selectedBox, long selectedTimeUs, int startId) {
+    private void process(Uri face, Uri video, String destinationPath, float[] selectedBox, long selectedTimeUs, int startId) {
         saveProgress("Starting local video processing…", 0, "running");
         File temporary = new File(getCacheDir(), "faceswap-export.mp4");
         if (temporary.exists()) temporary.delete();
@@ -80,16 +81,20 @@ public final class VideoProcessingService extends Service {
                 if (frames == 0) throw new IllegalStateException("No video frames were processed.");
                 exporter.finish();
             }
+            File destination = new File(destinationPath);
+            File parent = destination.getParentFile();
+            if (parent == null || (!parent.exists() && !parent.mkdirs())) {
+                throw new IllegalStateException("Could not create private video storage.");
+            }
             try (FileInputStream input = new FileInputStream(temporary);
-                 OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
-                if (output == null) throw new IllegalStateException("Cannot open the output video destination.");
+                 OutputStream output = new FileOutputStream(destination)) {
                 byte[] buffer = new byte[1024 * 1024];
                 int count;
                 while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
                 output.flush();
             }
-            saveProgress("Export complete. Video saved on this device.", 100, "complete");
-            updateNotification("Export complete. Video saved on this device.", 1, 1, false);
+            saveProgress("Export complete. Video saved in private app storage.", 100, "complete");
+            updateNotification("Export complete. Video saved privately on this device.", 1, 1, false);
         } catch (Exception error) {
             String message = error.getMessage() == null ? "Video processing failed." : error.getMessage();
             saveProgress("Failed: " + message, 0, "failed");
