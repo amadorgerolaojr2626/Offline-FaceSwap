@@ -138,6 +138,16 @@ public class MainActivity extends Activity {
 
         progressStatus = status("Ready");
         root.addView(progressStatus, match());
+        Button faceDiagnostics = new Button(this);
+        faceDiagnostics.setText("View face-output diagnostic");
+        root.addView(faceDiagnostics, match());
+        faceDiagnostics.setOnClickListener(v -> {
+            String report = getSharedPreferences("processing_status", MODE_PRIVATE)
+                    .getString("face_diagnostics", "No diagnostic yet. Run a face-swap test first.");
+            new AlertDialog.Builder(this).setTitle("Private face-output check")
+                    .setMessage(report + "\n\nThis report contains numeric image statistics only; no photo or video is saved here.")
+                    .setPositiveButton("OK", null).show();
+        });
         exportProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         exportProgress.setMax(100);
         exportProgress.setProgress(0);
@@ -437,6 +447,7 @@ public class MainActivity extends Activity {
         processButton.setEnabled(false);
         getSharedPreferences("processing_status", MODE_PRIVATE).edit()
                 .putString("state", "running").putString("message", "Starting video processing…")
+                .putString("face_diagnostics", "Waiting for the first generated face…")
                 .putInt("percent", 0).apply();
         progressStatus.setText("Processing video…");
         exportProgress.setVisibility(android.view.View.VISIBLE);
