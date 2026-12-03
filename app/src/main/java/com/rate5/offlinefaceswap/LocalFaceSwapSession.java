@@ -8,6 +8,8 @@ public final class LocalFaceSwapSession implements AutoCloseable {
     private final ArcFaceIdentityModel identityModel;
     private final OnnxFaceSwapModel swapModel;
     private final float[] mappedSourceIdentity;
+    private final String identityDiagnostic;
+    private String lastFaceDiagnostic = "No generated face has been checked yet.";
     private boolean closed;
 
     public LocalFaceSwapSession(Bitmap sourceImage, float[] sourceLandmarks,
@@ -25,6 +27,7 @@ public final class LocalFaceSwapSession implements AutoCloseable {
                 float[] input = FaceTensorPreprocessor.toArcFaceNhwc(aligned);
                 float[] embedding = identityModel.embed(input);
                 mappedSourceIdentity = ArcFaceIdentityModel.applyGeneratorMapping(embedding, emapFile);
+                identityDiagnostic = FaceSwapDiagnostics.tensorSummary("Source identity", mappedSourceIdentity);
             } finally {
                 aligned.recycle();
             }
@@ -53,7 +56,11 @@ public final class LocalFaceSwapSession implements AutoCloseable {
             alignedTarget = FaceTensorPreprocessor.alignSwap128(targetFrame, targetLandmarks);
             float[] targetTensor = FaceTensorPreprocessor.toRgbNchw(alignedTarget);
             float[] generated = swapModel.swapAlignedFace(targetTensor, mappedSourceIdentity);
+            lastFaceDiagnostic = identityDiagnostic + "\\n"
+                    + FaceSwapDiagnostics.tensorSummary("Aligned target", targetTensor) + "\\n"
+                    + FaceSwapDiagnostics.tensorSummary("AI generated face", generated);
             swappedFace = bitmapFromNchw(generated);
+            lastFaceDiagnostic += "\\n" + FaceSwapDiagnostics.bitmapSummary("Generated face before blending", swappedFace);
             return FaceFrameCompositor.composite(targetFrame, swappedFace,
                     targetLandmarks, targetFaceContour);
         } finally {
@@ -61,6 +68,8 @@ public final class LocalFaceSwapSession implements AutoCloseable {
             if (swappedFace != null && !swappedFace.isRecycled()) swappedFace.recycle();
         }
     }
+
+    public synchronized String getLastFaceDiagnostic() { return lastFaceDiagnostic; }
 
     private static Bitmap bitmapFromNchw(float[] tensor) {
         final int side = OnnxFaceSwapModel.FACE_SIZE;
