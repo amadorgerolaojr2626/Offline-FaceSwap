@@ -14,11 +14,13 @@ android {
         versionName '0.1.0'
     }
 
-    // On-device ONNX inference; user media is never sent to a server.
-    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
-
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    // Local on-device inference. No user media is uploaded by this library.
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
 }
