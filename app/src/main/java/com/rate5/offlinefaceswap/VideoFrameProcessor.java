@@ -11,11 +11,7 @@ import java.io.File;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * Decodes video frames and runs local face replacement. ML Kit tracking IDs
- * are locked to the initially selected track; if that track disappears, the
- * processor leaves the frame unchanged rather than swapping another person.
- */
+/** Processes video locally and follows the face explicitly selected by the user. */
 public final class VideoFrameProcessor {
     public interface Listener {
         void onProgress(int completedFrames, int totalFrames);
@@ -25,18 +21,19 @@ public final class VideoFrameProcessor {
     private final Context appContext;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
 
-    public VideoFrameProcessor(Context context) {
-        appContext = context.getApplicationContext();
-    }
-
-    public void cancel() {
-        cancelled.set(true);
-    }
+    public VideoFrameProcessor(Context context) { appContext = context.getApplicationContext(); }
+    public void cancel() { cancelled.set(true); }
 
     public int process(Uri sourcePhoto, Uri targetVideo, float[] selectedFaceBox, long selectedFaceTimeUs,
                        File arcFaceModel, File swapModel, File emapFile, Listener listener) throws Exception {
-        if (sourcePhoto == null || targetVideo == null || listener == null || selectedFaceBox == null || selectedFaceBox.length != 4) {
+        if (sourcePhoto == null || targetVideo == null || listener == null
+                || selectedFaceBox == null || selectedFaceBox.length != 4) {
             throw new IllegalArgumentException("A source photo, target video, selected target face, and frame listener are required.");
+        }
+        for (float value : selectedFaceBox) {
+            if (!Float.isFinite(value) || value < 0f || value > 1f) {
+                throw new IllegalArgumentException("The selected face position is invalid. Please select the face again.");
+            }
         }
 
         Bitmap sourceBitmap;
@@ -63,28 +60,28 @@ public final class VideoFrameProcessor {
                     if (Float.isFinite(parsed) && parsed >= 1f && parsed <= 120f) sourceFps = parsed;
                 } catch (NumberFormatException ignored) { }
             }
-            // Keep expensive model inference bounded on mobile; target expressions
-            // are taken from each original frame supplied to the generator.
             float processingFps = Math.max(1f, Math.min(15f, sourceFps));
             long intervalUs = Math.max(1L, Math.round(1_000_000d / processingFps));
             int totalFrames = (int) Math.min(Integer.MAX_VALUE,
                     (durationMs * 1000L + intervalUs - 1) / intervalUs);
 
             List<LocalFaceDetector.Detection> sourceFaces = Tasks.await(detector.detect(sourceBitmap));
-            if (sourceFaces.isEmpty() || sourceFaces.get(0).fivePointLandmarks == null) {
+            LocalFaceDetector.Detection sourceFace = null;
+            for (LocalFaceDetector.Detection candidate : sourceFaces) {
+                if (candidate.fivePointLandmarks != null) { sourceFace = candidate; break; }
+            }
+            if (sourceFace == null) {
                 throw new IllegalStateException("No complete five-point face was found in the source photo.");
             }
 
             try (LocalFaceSwapSession session = new LocalFaceSwapSession(
-                    sourceBitmap, sourceFaces.get(0).fivePointLandmarks,
-                    arcFaceModel, swapModel, emapFile)) {
+                    sourceBitmap, sourceFace.fivePointLandmarks, arcFaceModel, swapModel, emapFile)) {
                 float[] lastBox = null;
                 boolean selectionMatched = false;
                 for (long timeUs = 0; timeUs < durationMs * 1000L; timeUs += intervalUs) {
                     if (cancelled.get()) break;
                     Bitmap decoded = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
                     if (decoded == null) continue;
-
                     Bitmap output = decoded;
                     try {
                         if (timeUs >= selectedFaceTimeUs) {
@@ -92,7 +89,7 @@ public final class VideoFrameProcessor {
                             LocalFaceDetector.Detection selected = chooseSelectedFace(
                                     faces, lastBox == null ? selectedFaceBox : lastBox,
                                     decoded.getWidth(), decoded.getHeight(), !selectionMatched);
-                            if (selected != null && selected.fivePointLandmarks != null) {
+                            if (selected != null) {
                                 output = session.processFrame(decoded, selected.fivePointLandmarks, selected.faceContour);
                                 lastBox = new float[] {
                                         selected.bounds.left / (float) decoded.getWidth(),
@@ -103,8 +100,7 @@ public final class VideoFrameProcessor {
                                 selectionMatched = true;
                             }
                         }
-                        // Frames before the chosen preview time remain unchanged. If
-                        // the selected face is lost, do not switch to another person.
+                        // Do not swap before the preview timestamp or jump to another face if tracking is lost.
                         listener.onFrame(timeUs, output);
                         processed++;
                         listener.onProgress(processed, totalFrames);
@@ -122,30 +118,6 @@ public final class VideoFrameProcessor {
         }
     }
 
-    private static LocalFaceDetector.Detection chooseInitialFace(
-            List<LocalFaceDetector.Detection> faces) {
-        LocalFaceDetector.Detection best = null;
-        long bestArea = -1;
-        for (LocalFaceDetector.Detection face : faces) {
-            if (face.fivePointLandmarks == null || face.trackingId < 0) continue;
-            long area = (long) face.bounds.width() * face.bounds.height();
-            if (area > bestArea) {
-                bestArea = area;
-                best = face;
-            }
-        }
-        return best;
-    }
-
-    private static LocalFaceDetector.Detection findTrack(
-            List<LocalFaceDetector.Detection> faces, Integer lockedTrackId) {
-        if (lockedTrackId == null) return null;
-        for (LocalFaceDetector.Detection face : faces) {
-            if (face.trackingId == lockedTrackId && face.fivePointLandmarks != null) return face;
-        }
-        return null;
-    }
-}
     private static LocalFaceDetector.Detection chooseSelectedFace(
             List<LocalFaceDetector.Detection> faces, float[] reference,
             int frameWidth, int frameHeight, boolean initial) {
@@ -184,4 +156,4 @@ public final class VideoFrameProcessor {
         float union = areaA + areaB - intersection;
         return union <= 0f ? 0f : intersection / union;
     }
-
+}
