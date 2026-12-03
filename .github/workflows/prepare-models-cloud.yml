@@ -69,7 +69,61 @@ jobs:
           print(f"Output shape: {result.shape}; file size: {__import__('os').path.getsize(path):,} bytes")
           PY
 
-      - name: Upload converted ArcFace model
+      - name: Download face-swap generator and EMAP
+        run: |
+          curl --fail --location --retry 3 --output reswapper-1019500.onnx \\
+            https://huggingface.co/somanchiu/reswapper/resolve/main/reswapper-1019500.onnx
+          echo "744eaa30a6a3bdeb693c3c127b2c9ce6f2ea763f245b92ea71ea98b3a38b0fec  reswapper-1019500.onnx" | sha256sum --check -
+          curl --fail --location --retry 3 --output emap.npy \\
+            https://raw.githubusercontent.com/somanchiu/ReSwapper/main/emap.npy
+
+      - name: Validate generator and EMAP with CPU inference
+        env:
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
+        run: |
+          python - <<'PY'
+          import os
+          import numpy as np
+          import onnxruntime as ort
+
+          matrix = np.load("emap.npy", allow_pickle=False)
+          assert matrix.shape == (512, 512), matrix.shape
+          assert matrix.dtype == np.float32, matrix.dtype
+          assert np.isfinite(matrix).all(), "EMAP contains NaN or infinity"
+          print("EMAP passed: float32, row-major NumPy matrix, shape (512,512).")
+
+          session = ort.InferenceSession("reswapper-1019500.onnx", providers=["CPUExecutionProvider"])
+          inputs = session.get_inputs()
+          outputs = session.get_outputs()
+          assert len(inputs) == 2, [(x.name, x.shape) for x in inputs]
+          assert len(outputs) >= 1, "Generator has no output"
+          shapes = [x.shape for x in inputs]
+          face_input = next((x for x in inputs if len(x.shape) == 4 and x.shape[1:] == [3,128,128]), None)
+          identity_input = next((x for x in inputs if len(x.shape) == 2 and x.shape[1] == 512), None)
+          assert face_input is not None, f"Missing [1,3,128,128] face input: {shapes}"
+          assert identity_input is not None, f"Missing [1,512] identity input: {shapes}"
+          face = np.full((1,3,128,128), 0.5, dtype=np.float32)
+          identity = np.zeros((1,512), dtype=np.float32)
+          result = session.run(None, {face_input.name: face, identity_input.name: identity})[0]
+          assert result.shape == (1,3,128,128), result.shape
+          assert np.isfinite(result).all(), "Generator returned NaN or infinity"
+          print(f"Generator passed CPU inference. Output: {result.shape}; file size: {os.path.getsize('reswapper-1019500.onnx'):,} bytes")
+          PY
+
+      - name: Upload all three Android model files
+        uses: actions/upload-artifact@v4
+        with:
+          name: Offline-FaceSwap-Android-Models
+          path: |
+            reswapper-1019500.onnx
+            arcface.onnx
+            emap.npy
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+      - name: Also upload converted ArcFace model separately
         uses: actions/upload-artifact@v4
         with:
           name: Offline-FaceSwap-ArcFace-ONNX
