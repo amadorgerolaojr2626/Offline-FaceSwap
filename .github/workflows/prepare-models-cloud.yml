@@ -71,11 +71,9 @@ jobs:
 
       - name: Download face-swap generator and EMAP
         run: |
-          curl --fail --location --retry 3 --output reswapper-1019500.onnx \\
-            https://huggingface.co/somanchiu/reswapper/resolve/main/reswapper-1019500.onnx
+          curl --fail --location --retry 3 --output reswapper-1019500.onnx https://huggingface.co/somanchiu/reswapper/resolve/main/reswapper-1019500.onnx
           echo "744eaa30a6a3bdeb693c3c127b2c9ce6f2ea763f245b92ea71ea98b3a38b0fec  reswapper-1019500.onnx" | sha256sum --check -
-          curl --fail --location --retry 3 --output emap.npy \\
-            https://raw.githubusercontent.com/somanchiu/ReSwapper/main/emap.npy
+          curl --fail --location --retry 3 --output emap.npy https://raw.githubusercontent.com/somanchiu/ReSwapper/main/emap.npy
 
       - name: Validate generator and EMAP with CPU inference
         env:
