@@ -153,14 +153,34 @@ public class MainActivity extends Activity {
                         detector.detect(targetFrame)
                                 .addOnSuccessListener(this, targetFaces -> {
                                     detector.close();
-                                    sourceBitmap.recycle();
-                                    targetFrame.recycle();
-                                    progressStatus.setText("Detection complete");
-                                    processButton.setEnabled(true);
-                                    Toast.makeText(this,
-                                            "Found " + sourceFaces.size() + " face(s) in the photo and "
-                                                    + targetFaces.size() + " face(s) in the first video frame.",
-                                            Toast.LENGTH_LONG).show();
+                                    try {
+                                        if (sourceFaces.isEmpty() || targetFaces.isEmpty()) {
+                                            progressStatus.setText("No face found in one of the selected inputs");
+                                            Toast.makeText(this, "A face must be visible in both the photo and the video's first frame.",
+                                                    Toast.LENGTH_LONG).show();
+                                        } else {
+                                            Bitmap sourceCrop = FaceTensorPreprocessor.cropFace(
+                                                    sourceBitmap, sourceFaces.get(0).bounds, 1.35f);
+                                            Bitmap targetCrop = FaceTensorPreprocessor.cropFace(
+                                                    targetFrame, targetFaces.get(0).bounds, 1.35f);
+                                            float[] sourceFaceTensor = FaceTensorPreprocessor.toRgbNchw(sourceCrop);
+                                            float[] targetFaceTensor = FaceTensorPreprocessor.toRgbNchw(targetCrop);
+                                            sourceCrop.recycle();
+                                            targetCrop.recycle();
+                                            progressStatus.setText("Face crops prepared (128 x 128). Identity model still required.");
+                                            Toast.makeText(this,
+                                                    "Detected " + sourceFaces.size() + " source face(s) and "
+                                                            + targetFaces.size() + " target face(s). Prepared both face crops locally. "
+                                                            + "The identity-embedding model is still needed before swapping.",
+                                                    Toast.LENGTH_LONG).show();
+                                        }
+                                    } catch (Exception preparationError) {
+                                        finishWithError(preparationError);
+                                    } finally {
+                                        sourceBitmap.recycle();
+                                        targetFrame.recycle();
+                                        processButton.setEnabled(true);
+                                    }
                                 })
                                 .addOnFailureListener(this, error -> {
                                     detector.close();
