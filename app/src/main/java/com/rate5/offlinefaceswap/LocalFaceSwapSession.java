@@ -27,7 +27,7 @@ public final class LocalFaceSwapSession implements AutoCloseable {
                 float[] input = FaceTensorPreprocessor.toArcFaceNhwc(aligned);
                 float[] embedding = identityModel.embed(input);
                 mappedSourceIdentity = ArcFaceIdentityModel.applyGeneratorMapping(embedding, emapFile);
-                identityDiagnostic = FaceSwapDiagnostics.tensorSummary("Source identity", mappedSourceIdentity);
+                identityDiagnostic = FaceSwapDiagnostics.vectorSummary("Source identity", mappedSourceIdentity);
             } finally {
                 aligned.recycle();
             }
@@ -57,8 +57,9 @@ public final class LocalFaceSwapSession implements AutoCloseable {
             float[] targetTensor = FaceTensorPreprocessor.toRgbNchw(alignedTarget);
             float[] generated = swapModel.swapAlignedFace(targetTensor, mappedSourceIdentity);
             lastFaceDiagnostic = identityDiagnostic + "\n"
-                    + FaceSwapDiagnostics.tensorSummary("Aligned target", targetTensor) + "\n"
-                    + FaceSwapDiagnostics.tensorSummary("AI generated face", generated);
+                    + FaceSwapDiagnostics.bitmapSummary("Aligned target image", alignedTarget) + "\n"
+                    + FaceSwapDiagnostics.tensorSummary("Aligned target tensor", targetTensor) + "\n"
+                    + FaceSwapDiagnostics.tensorSummary("AI generated face tensor", generated);
             swappedFace = bitmapFromNchw(generated);
             lastFaceDiagnostic += "\n" + FaceSwapDiagnostics.bitmapSummary("Generated face before blending", swappedFace);
             return FaceFrameCompositor.composite(targetFrame, swappedFace,

@@ -3,7 +3,9 @@ name: Build Offline FaceSwap APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main, feature/on-device-video-engine ]
+    branches: [ main, feature/on-device-video-engine, debug/face-pipeline-diagnostics ]
+  pull_request:
+    branches: [ feature/on-device-video-engine ]
 
 jobs:
   build:
