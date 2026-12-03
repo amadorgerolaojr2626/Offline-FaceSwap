@@ -1,5 +1,6 @@
 package com.rate5.offlinefaceswap;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -7,11 +8,16 @@ import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Build;
+import android.content.pm.PackageManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -35,6 +41,23 @@ public class MainActivity extends Activity {
 
     private TextView faceStatus, videoStatus, progressStatus, modelStatus;
     private Button processButton;
+    private ProgressBar exportProgress;
+    private final Handler progressHandler = new Handler(Looper.getMainLooper());
+    private final Runnable progressPoll = new Runnable() {
+        @Override public void run() {
+            android.content.SharedPreferences prefs = getSharedPreferences("processing_status", MODE_PRIVATE);
+            String state = prefs.getString("state", "idle");
+            String message = prefs.getString("message", "Ready");
+            int percent = prefs.getInt("percent", 0);
+            if (progressStatus != null) progressStatus.setText(message + ("running".equals(state) ? " (" + percent + "%)" : ""));
+            if (exportProgress != null) {
+                exportProgress.setVisibility("idle".equals(state) ? android.view.View.GONE : android.view.View.VISIBLE);
+                exportProgress.setProgress(percent);
+            }
+            if (processButton != null && !"running".equals(state)) processButton.setEnabled(true);
+            progressHandler.postDelayed(this, 700);
+        }
+    };
     private Uri faceUri, videoUri;
     private float[] selectedFaceBox;
     private long selectedFaceTimeUs;
@@ -111,12 +134,23 @@ public class MainActivity extends Activity {
 
         progressStatus = status("Ready");
         root.addView(progressStatus, match());
+        exportProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        exportProgress.setMax(100);
+        exportProgress.setProgress(0);
+        exportProgress.setVisibility(android.view.View.GONE);
+        LinearLayout.LayoutParams progressParams = match();
+        progressParams.setMargins(8, 0, 8, 24);
+        root.addView(exportProgress, progressParams);
 
         processButton = new Button(this);
         processButton.setText("7. Swap face and export MP4");
         root.addView(processButton, match());
         processButton.setOnClickListener(v -> requestOutputFile());
         setContentView(root);
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 2001);
+        }
     }
 
     private void pick(int requestCode, String mimeType) {
@@ -318,7 +352,12 @@ public class MainActivity extends Activity {
 
     private void startExport(Uri destination) {
         processButton.setEnabled(false);
-        progressStatus.setText("Processing in background. Check the notification for progress.");
+        getSharedPreferences("processing_status", MODE_PRIVATE).edit()
+                .putString("state", "running").putString("message", "Starting video processing…")
+                .putInt("percent", 0).apply();
+        progressStatus.setText("Processing video…");
+        exportProgress.setVisibility(android.view.View.VISIBLE);
+        exportProgress.setProgress(0);
         Intent service = new Intent(this, VideoProcessingService.class);
         service.putExtra("face", faceUri.toString());
         service.putExtra("video", videoUri.toString());
@@ -358,7 +397,21 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        progressHandler.removeCallbacks(progressPoll);
+        progressHandler.post(progressPoll);
+    }
+
+    @Override
+    protected void onPause() {
+        progressHandler.removeCallbacks(progressPoll);
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
+        progressHandler.removeCallbacks(progressPoll);
         ioExecutor.shutdownNow();
         super.onDestroy();
     }
