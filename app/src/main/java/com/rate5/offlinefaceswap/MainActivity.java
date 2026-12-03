@@ -84,7 +84,7 @@ public class MainActivity extends Activity {
         chooseArcFace.setOnClickListener(v -> pick(PICK_ARCFACE_MODEL, "*/*"));
 
         Button chooseEmap = new Button(this);
-        chooseEmap.setText("5. Import matching EMAP matrix");
+        chooseEmap.setText("5. Import matching EMAP .npy or raw matrix");
         root.addView(chooseEmap, match());
         chooseEmap.setOnClickListener(v -> pick(PICK_EMAP, "*/*"));
 
