@@ -6,6 +6,8 @@ import android.net.Uri;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 
 /** Copies explicitly selected model files into app-private storage. No network access. */
 public final class ModelFileStore {
@@ -64,9 +66,11 @@ public final class ModelFileStore {
             temporary.delete();
             throw new IllegalArgumentException("EMAP must be exactly 1,048,576 bytes (512 x 512 float32).");
         }
-        if (!temporary.renameTo(destination)) {
+        try {
+            Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception error) {
             temporary.delete();
-            throw new IllegalStateException("Could not save the model in private app storage.");
+            throw new IllegalStateException("Could not save the model in private app storage.", error);
         }
         return destination;
     }
