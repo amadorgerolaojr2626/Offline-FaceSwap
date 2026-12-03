@@ -1,18 +1,18 @@
 package com.rate5.offlinefaceswap;
 
 import android.graphics.Bitmap;
+import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 
 import java.util.Objects;
 
-/**
- * Places an aligned 128x128 generated face back into its original full frame.
- * The same five-point similarity transform used for alignment is inverted,
- * then a soft elliptical alpha mask blends the generated crop into the frame.
- */
+/** Places the generated face back into the frame using the detected face outline. */
 public final class FaceFrameCompositor {
     private static final int SIZE = OnnxFaceSwapModel.FACE_SIZE;
 
@@ -20,11 +20,20 @@ public final class FaceFrameCompositor {
 
     public static Bitmap composite(Bitmap originalFrame, Bitmap swappedAlignedFace,
                                    float[] targetLandmarks) {
+        return composite(originalFrame, swappedAlignedFace, targetLandmarks, null);
+    }
+
+    /**
+     * faceContour contains the ML Kit face-oval points in original-frame coordinates.
+     * The contour is transformed into aligned-crop coordinates and used as the blend
+     * boundary; an ellipse is retained only as a fallback when no contour is available.
+     */
+    public static Bitmap composite(Bitmap originalFrame, Bitmap swappedAlignedFace,
+                                   float[] targetLandmarks, float[] faceContour) {
         Objects.requireNonNull(originalFrame, "originalFrame");
         Objects.requireNonNull(swappedAlignedFace, "swappedAlignedFace");
         if (originalFrame.isRecycled() || swappedAlignedFace.isRecycled()
-                || swappedAlignedFace.getWidth() != SIZE
-                || swappedAlignedFace.getHeight() != SIZE
+                || swappedAlignedFace.getWidth() != SIZE || swappedAlignedFace.getHeight() != SIZE
                 || targetLandmarks == null || targetLandmarks.length != 10) {
             throw new IllegalArgumentException("A frame, 128x128 swapped face, and five landmarks are required.");
         }
@@ -35,13 +44,21 @@ public final class FaceFrameCompositor {
             throw new IllegalArgumentException("Could not invert the face alignment transform.");
         }
 
-        Bitmap masked = makeSoftMask(swappedAlignedFace);
+        Bitmap masked = faceContour != null && faceContour.length >= 16 && faceContour.length % 2 == 0
+                ? makeContourMask(swappedAlignedFace, faceContour, frameToAligned)
+                : makeSoftEllipseMask(swappedAlignedFace);
         Bitmap output = originalFrame.copy(Bitmap.Config.ARGB_8888, true);
-        Canvas canvas = new Canvas(output);
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        canvas.drawBitmap(masked, frameToAligned, paint);
-        masked.recycle();
-        return output;
+        try {
+            Canvas canvas = new Canvas(output);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            canvas.drawBitmap(masked, frameToAligned, paint);
+            return output;
+        } catch (RuntimeException error) {
+            output.recycle();
+            throw error;
+        } finally {
+            masked.recycle();
+        }
     }
 
     private static Matrix createAlignmentMatrix(float[] landmarks) {
@@ -60,11 +77,7 @@ public final class FaceFrameCompositor {
             txMean += reference[i * 2];
             tyMean += reference[i * 2 + 1];
         }
-        sxMean /= 5.0;
-        syMean /= 5.0;
-        txMean /= 5.0;
-        tyMean /= 5.0;
-
+        sxMean /= 5.0; syMean /= 5.0; txMean /= 5.0; tyMean /= 5.0;
         double denominator = 0, dot = 0, cross = 0;
         for (int i = 0; i < 5; i++) {
             double sx = landmarks[i * 2] - sxMean;
@@ -75,27 +88,49 @@ public final class FaceFrameCompositor {
             dot += sx * tx + sy * ty;
             cross += sx * ty - sy * tx;
         }
-        if (denominator < 1e-6) {
-            throw new IllegalArgumentException("Face landmarks are too close together.");
-        }
-
+        if (denominator < 1e-6) throw new IllegalArgumentException("Face landmarks are too close together.");
         float a = (float) (dot / denominator);
         float b = (float) (cross / denominator);
         float translateX = (float) (txMean - a * sxMean + b * syMean);
         float translateY = (float) (tyMean - b * sxMean - a * syMean);
         Matrix matrix = new Matrix();
-        matrix.setValues(new float[] {
-                a, -b, translateX,
-                b, a, translateY,
-                0, 0, 1
-        });
+        matrix.setValues(new float[] {a, -b, translateX, b, a, translateY, 0, 0, 1});
         return matrix;
     }
 
-    private static Bitmap makeSoftMask(Bitmap face) {
-        Bitmap masked = face.copy(Bitmap.Config.ARGB_8888, true);
+    private static Bitmap makeContourMask(Bitmap face, float[] contour, Matrix frameToAligned) {
+        float[] points = contour.clone();
+        for (float point : points) {
+            if (!Float.isFinite(point)) return makeSoftEllipseMask(face);
+        }
+        frameToAligned.mapPoints(points);
+        Path path = new Path();
+        path.moveTo(points[0], points[1]);
+        for (int i = 2; i < points.length; i += 2) path.lineTo(points[i], points[i + 1]);
+        path.close();
+
+        Bitmap mask = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
+        Canvas maskCanvas = new Canvas(mask);
+        Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        maskPaint.setColor(Color.WHITE);
+        maskPaint.setStyle(Paint.Style.FILL);
+        maskPaint.setMaskFilter(new BlurMaskFilter(3.5f, BlurMaskFilter.Blur.NORMAL));
+        maskCanvas.drawPath(path, maskPaint);
+
+        Bitmap result = face.copy(Bitmap.Config.ARGB_8888, true);
+        Canvas resultCanvas = new Canvas(result);
+        Paint apply = new Paint(Paint.ANTI_ALIAS_FLAG);
+        apply.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+        resultCanvas.drawBitmap(mask, 0, 0, apply);
+        apply.setXfermode(null);
+        mask.recycle();
+        return result;
+    }
+
+    private static Bitmap makeSoftEllipseMask(Bitmap face) {
+        Bitmap result = face.copy(Bitmap.Config.ARGB_8888, true);
         int[] pixels = new int[SIZE * SIZE];
-        masked.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE);
+        result.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE);
         for (int y = 0; y < SIZE; y++) {
             for (int x = 0; x < SIZE; x++) {
                 float dx = (x - 63.5f) / 62.0f;
@@ -104,12 +139,11 @@ public final class FaceFrameCompositor {
                 float t = clamp((1.0f - radius) / 0.18f);
                 float alpha = t * t * (3.0f - 2.0f * t);
                 int index = y * SIZE + x;
-                int color = pixels[index];
-                pixels[index] = (Math.round(alpha * 255.0f) << 24) | (color & 0x00FFFFFF);
+                pixels[index] = (Math.round(alpha * 255.0f) << 24) | (pixels[index] & 0x00FFFFFF);
             }
         }
-        masked.setPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE);
-        return masked;
+        result.setPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE);
+        return result;
     }
 
     private static float clamp(float value) {
