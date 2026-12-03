@@ -14,8 +14,10 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.util.List;
+import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -25,13 +27,11 @@ public class MainActivity extends Activity {
     private static final int PICK_SWAP_MODEL = 1003;
     private static final int PICK_ARCFACE_MODEL = 1004;
     private static final int PICK_EMAP = 1005;
-    private TextView faceStatus;
-    private TextView videoStatus;
-    private TextView progressStatus;
-    private TextView modelStatus;
+    private static final int PICK_OUTPUT = 1006;
+
+    private TextView faceStatus, videoStatus, progressStatus, modelStatus;
     private Button processButton;
-    private Uri faceUri;
-    private Uri videoUri;
+    private Uri faceUri, videoUri;
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
 
     @Override
@@ -52,11 +52,11 @@ public class MainActivity extends Activity {
         root.addView(title, match());
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Choose a source face and a target video. Media is processed on this device.");
+        subtitle.setText("Select a face photo and target video. Face replacement and MP4 export run on this device.");
         subtitle.setTextSize(15);
         subtitle.setTextColor(0xFF555D6D);
         subtitle.setGravity(Gravity.CENTER);
-        subtitle.setPadding(0, 0, 0, 32);
+        subtitle.setPadding(0, 0, 0, 28);
         root.addView(subtitle, match());
 
         Button chooseFace = new Button(this);
@@ -97,19 +97,19 @@ public class MainActivity extends Activity {
         validateModels.setOnClickListener(v -> validateLocalModels());
 
         TextView note = new TextView(this);
-        note.setText("Models are imported from files you choose and stored in private app storage. No model is downloaded automatically. Face replacement and video export are still being built.");
+        note.setText("All media and AI processing stay on this device. Import compatible model files before exporting. Long videos may take time and use substantial memory.");
         note.setTextSize(13);
         note.setTextColor(0xFF6A5260);
-        note.setPadding(4, 28, 4, 20);
+        note.setPadding(4, 20, 4, 16);
         root.addView(note, match());
 
         progressStatus = status("Ready");
         root.addView(progressStatus, match());
 
         processButton = new Button(this);
-        processButton.setText("Test local face detection");
+        processButton.setText("7. Swap face and export MP4");
         root.addView(processButton, match());
-        processButton.setOnClickListener(v -> startLocalDetection());
+        processButton.setOnClickListener(v -> requestOutputFile());
         setContentView(root);
     }
 
@@ -121,20 +121,41 @@ public class MainActivity extends Activity {
         startActivityForResult(intent, requestCode);
     }
 
+    private void requestOutputFile() {
+        if (faceUri == null || videoUri == null) {
+            Toast.makeText(this, "Choose both a source face photo and a target video first.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!modelsReady()) {
+            Toast.makeText(this, "Import all three compatible AI model files first.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("video/mp4");
+        intent.putExtra(Intent.EXTRA_TITLE, "Offline-FaceSwap.mp4");
+        startActivityForResult(intent, PICK_OUTPUT);
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri selected = data.getData();
         try {
-            getContentResolver().takePersistableUriPermission(selected, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getContentResolver().takePersistableUriPermission(selected,
+                    (requestCode == PICK_OUTPUT ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            | Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (SecurityException ignored) { }
+
         if (requestCode == PICK_FACE) {
             faceUri = selected;
             faceStatus.setText("Face photo selected");
         } else if (requestCode == PICK_VIDEO) {
             videoUri = selected;
             videoStatus.setText("Target video selected");
+        } else if (requestCode == PICK_OUTPUT) {
+            startExport(selected);
         } else {
             ModelFileStore.Kind kind;
             if (requestCode == PICK_SWAP_MODEL) kind = ModelFileStore.Kind.SWAP_MODEL;
@@ -157,9 +178,7 @@ public class MainActivity extends Activity {
     }
 
     private void validateLocalModels() {
-        if (!ModelFileStore.isImported(this, ModelFileStore.Kind.SWAP_MODEL)
-                || !ModelFileStore.isImported(this, ModelFileStore.Kind.ARCFACE_MODEL)
-                || !ModelFileStore.isImported(this, ModelFileStore.Kind.EMAP_MATRIX)) {
+        if (!modelsReady()) {
             Toast.makeText(this, "Import all three model files first.", Toast.LENGTH_LONG).show();
             return;
         }
@@ -173,12 +192,17 @@ public class MainActivity extends Activity {
                 if (emap.length() != 512L * 512L * 4L) {
                     throw new IllegalStateException("EMAP file must contain 512 x 512 float32 values.");
                 }
-                runOnUiThread(() -> progressStatus.setText(
-                        "Model files loaded; tensor shapes accepted. Full frame replacement is not connected yet."));
+                runOnUiThread(() -> progressStatus.setText("Model files loaded and input shapes accepted."));
             } catch (Exception error) {
                 runOnUiThread(() -> finishWithError(error));
             }
         });
+    }
+
+    private boolean modelsReady() {
+        return ModelFileStore.isImported(this, ModelFileStore.Kind.SWAP_MODEL)
+                && ModelFileStore.isImported(this, ModelFileStore.Kind.ARCFACE_MODEL)
+                && ModelFileStore.isImported(this, ModelFileStore.Kind.EMAP_MATRIX);
     }
 
     private String getModelStatus() {
@@ -187,105 +211,58 @@ public class MainActivity extends Activity {
                 + " | EMAP " + (ModelFileStore.isImported(this, ModelFileStore.Kind.EMAP_MATRIX) ? "ready" : "missing");
     }
 
-    private void startLocalDetection() {
-        if (faceUri == null || videoUri == null) {
-            Toast.makeText(this, "Select both a face photo and a video first.", Toast.LENGTH_LONG).show();
-            return;
-        }
+    private void startExport(Uri destination) {
         processButton.setEnabled(false);
-        progressStatus.setText("Loading media on this device…");
+        progressStatus.setText("Preparing local video swap…");
         final Uri selectedFace = faceUri;
         final Uri selectedVideo = videoUri;
         ioExecutor.execute(() -> {
-            Bitmap faceBitmap = null;
-            Bitmap videoFrame = null;
-            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            File temporary = new File(getCacheDir(), "faceswap-export.mp4");
+            if (temporary.exists()) temporary.delete();
             try {
-                try (InputStream input = getContentResolver().openInputStream(selectedFace)) {
-                    if (input == null) throw new IllegalStateException("Cannot open the selected face photo.");
-                    faceBitmap = android.graphics.BitmapFactory.decodeStream(input);
+                VideoFrameProcessor processor = new VideoFrameProcessor(this);
+                try (Mp4VideoExporter exporter = new Mp4VideoExporter(this, selectedVideo, temporary)) {
+                    int frames = processor.process(selectedFace, selectedVideo,
+                            ModelFileStore.getFile(this, ModelFileStore.Kind.ARCFACE_MODEL),
+                            ModelFileStore.getFile(this, ModelFileStore.Kind.SWAP_MODEL),
+                            ModelFileStore.getFile(this, ModelFileStore.Kind.EMAP_MATRIX),
+                            new VideoFrameProcessor.Listener() {
+                                @Override public void onProgress(int completed, int total) {
+                                    runOnUiThread(() -> progressStatus.setText(
+                                            "Swapping and encoding frames: " + completed + " / " + total));
+                                }
+                                @Override public void onFrame(long ptsUs, Bitmap frame) throws Exception {
+                                    exporter.writeFrame(frame, ptsUs);
+                                }
+                            });
+                    if (frames == 0) throw new IllegalStateException("No video frames were processed.");
+                    exporter.finish();
                 }
-                if (faceBitmap == null) throw new IllegalStateException("The selected photo could not be decoded.");
-                retriever.setDataSource(this, selectedVideo);
-                videoFrame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                if (videoFrame == null) throw new IllegalStateException("Could not read the video's first frame.");
-                final Bitmap sourceBitmap = faceBitmap;
-                final Bitmap targetFrame = videoFrame;
-                runOnUiThread(() -> detectBoth(sourceBitmap, targetFrame));
+                try (InputStream input = new FileInputStream(temporary);
+                     OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
+                    if (output == null) throw new IllegalStateException("Could not open the selected MP4 destination.");
+                    byte[] buffer = new byte[1024 * 1024];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                    output.flush();
+                }
+                temporary.delete();
+                runOnUiThread(() -> {
+                    progressStatus.setText("MP4 export completed on this device.");
+                    processButton.setEnabled(true);
+                    Toast.makeText(this, "Face-swap video saved.", Toast.LENGTH_LONG).show();
+                });
             } catch (Exception error) {
-                if (faceBitmap != null && !faceBitmap.isRecycled()) faceBitmap.recycle();
-                if (videoFrame != null && !videoFrame.isRecycled()) videoFrame.recycle();
+                temporary.delete();
                 runOnUiThread(() -> finishWithError(error));
-            } finally {
-                try { retriever.release(); } catch (Exception ignored) { }
             }
         });
     }
 
-    private void detectBoth(Bitmap sourceBitmap, Bitmap targetFrame) {
-        LocalFaceDetector detector = new LocalFaceDetector();
-        progressStatus.setText("Detecting faces locally…");
-        detector.detect(sourceBitmap)
-                .addOnSuccessListener(this, sourceFaces ->
-                        detector.detect(targetFrame)
-                                .addOnSuccessListener(this, targetFaces -> {
-                                    detector.close();
-                                    try {
-                                        if (sourceFaces.isEmpty() || targetFaces.isEmpty()) {
-                                            progressStatus.setText("No face found in one of the selected inputs");
-                                            Toast.makeText(this, "A face must be visible in both the photo and the video's first frame.",
-                                                    Toast.LENGTH_LONG).show();
-                                        } else {
-                                            if (sourceFaces.get(0).fivePointLandmarks == null
-                                                    || targetFaces.get(0).fivePointLandmarks == null) {
-                                                throw new IllegalStateException("Could not find all five face landmarks. Try clearer, front-facing images.");
-                                            }
-                                            Bitmap sourceAligned112 = FaceTensorPreprocessor.alignArcFace112(
-                                                    sourceBitmap, sourceFaces.get(0).fivePointLandmarks);
-                                            float[] sourceArcFaceInput = FaceTensorPreprocessor.toArcFaceNhwc(sourceAligned112);
-                                            sourceAligned112.recycle();
-
-                                            Bitmap sourceAligned128 = FaceTensorPreprocessor.alignSwap128(
-                                                    sourceBitmap, sourceFaces.get(0).fivePointLandmarks);
-                                            Bitmap targetAligned128 = FaceTensorPreprocessor.alignSwap128(
-                                                    targetFrame, targetFaces.get(0).fivePointLandmarks);
-                                            float[] sourceFaceTensor = FaceTensorPreprocessor.toRgbNchw(sourceAligned128);
-                                            float[] targetFaceTensor = FaceTensorPreprocessor.toRgbNchw(targetAligned128);
-                                            sourceAligned128.recycle();
-                                            targetAligned128.recycle();
-                                            progressStatus.setText("Five-point alignment complete; 112px identity and 128px swap inputs prepared. Model weights still required.");
-                                            Toast.makeText(this,
-                                                    "Detected " + sourceFaces.size() + " source face(s) and "
-                                                            + targetFaces.size() + " target face(s). Aligned the source face and prepared local model inputs. "
-                                                            + "The compatible identity model and its mapping data are still required before swapping.",
-                                                    Toast.LENGTH_LONG).show();
-                                        }
-                                    } catch (Exception preparationError) {
-                                        finishWithError(preparationError);
-                                    } finally {
-                                        sourceBitmap.recycle();
-                                        targetFrame.recycle();
-                                        processButton.setEnabled(true);
-                                    }
-                                })
-                                .addOnFailureListener(this, error -> {
-                                    detector.close();
-                                    sourceBitmap.recycle();
-                                    targetFrame.recycle();
-                                    finishWithError(error);
-                                }))
-                .addOnFailureListener(this, error -> {
-                    detector.close();
-                    sourceBitmap.recycle();
-                    targetFrame.recycle();
-                    finishWithError(error);
-                });
-    }
-
     private void finishWithError(Exception error) {
         processButton.setEnabled(true);
-        progressStatus.setText("Detection failed");
-        Toast.makeText(this, error.getMessage() == null ? "Could not analyze the selected media." : error.getMessage(),
+        progressStatus.setText("Export failed");
+        Toast.makeText(this, error.getMessage() == null ? "Could not process the selected media." : error.getMessage(),
                 Toast.LENGTH_LONG).show();
     }
 
@@ -294,7 +271,7 @@ public class MainActivity extends Activity {
         view.setText(text);
         view.setTextSize(14);
         view.setTextColor(0xFF303746);
-        view.setPadding(8, 8, 8, 24);
+        view.setPadding(8, 8, 8, 20);
         return view;
     }
 
