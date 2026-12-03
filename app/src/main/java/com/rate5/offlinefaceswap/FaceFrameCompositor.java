@@ -45,10 +45,10 @@ public final class FaceFrameCompositor {
             throw new IllegalArgumentException("Could not invert the face alignment transform.");
         }
 
-        // The detected contour starts in frame coordinates, so map it into crop coordinates.
-        Bitmap masked = faceContour != null && faceContour.length >= 16 && faceContour.length % 2 == 0
-                ? makeContourMask(swappedAlignedFace, faceContour, frameToAligned)
-                : makeSoftEllipseMask(swappedAlignedFace);
+        // Roll back to the original soft-ellipse blend. The contour-mask path is disabled
+        // because it can create clipped or patchy face overlays when contour points drift.
+        // Keep the four-argument method for compatibility with the current video processor.
+        Bitmap masked = makeSoftEllipseMask(swappedAlignedFace);
         Bitmap output = originalFrame.copy(Bitmap.Config.ARGB_8888, true);
         try {
             Canvas canvas = new Canvas(output);
