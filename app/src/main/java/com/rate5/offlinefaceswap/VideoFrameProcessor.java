@@ -104,7 +104,7 @@ public final class VideoFrameProcessor {
                         }
 
                         if (selected != null && selected.fivePointLandmarks != null) {
-                            output = session.processFrame(decoded, selected.fivePointLandmarks);
+                            output = session.processFrame(decoded, selected.fivePointLandmarks, selected.faceContour);
                         }
                         // If the tracked face is occluded or not detected, keep the
                         // original frame. Never jump to the nearest other face.
