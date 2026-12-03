@@ -21,9 +21,13 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int PICK_FACE = 1001;
     private static final int PICK_VIDEO = 1002;
+    private static final int PICK_SWAP_MODEL = 1003;
+    private static final int PICK_ARCFACE_MODEL = 1004;
+    private static final int PICK_EMAP = 1005;
     private TextView faceStatus;
     private TextView videoStatus;
     private TextView progressStatus;
+    private TextView modelStatus;
     private Button processButton;
     private Uri faceUri;
     private Uri videoUri;
@@ -68,8 +72,26 @@ public class MainActivity extends Activity {
         videoStatus = status("No video selected");
         root.addView(videoStatus, match());
 
+        Button chooseSwapModel = new Button(this);
+        chooseSwapModel.setText("3. Import face-swap ONNX model");
+        root.addView(chooseSwapModel, match());
+        chooseSwapModel.setOnClickListener(v -> pick(PICK_SWAP_MODEL, "*/*"));
+
+        Button chooseArcFace = new Button(this);
+        chooseArcFace.setText("4. Import ArcFace ONNX model");
+        root.addView(chooseArcFace, match());
+        chooseArcFace.setOnClickListener(v -> pick(PICK_ARCFACE_MODEL, "*/*"));
+
+        Button chooseEmap = new Button(this);
+        chooseEmap.setText("5. Import matching EMAP matrix");
+        root.addView(chooseEmap, match());
+        chooseEmap.setOnClickListener(v -> pick(PICK_EMAP, "*/*"));
+
+        modelStatus = status(getModelStatus());
+        root.addView(modelStatus, match());
+
         TextView note = new TextView(this);
-        note.setText("Local detection test: checks for faces in the selected photo and the video's first frame. Face replacement and video export are still being built.");
+        note.setText("Models are imported from files you choose and stored in private app storage. No model is downloaded automatically. Face replacement and video export are still being built.");
         note.setTextSize(13);
         note.setTextColor(0xFF6A5260);
         note.setPadding(4, 28, 4, 20);
@@ -107,7 +129,31 @@ public class MainActivity extends Activity {
         } else if (requestCode == PICK_VIDEO) {
             videoUri = selected;
             videoStatus.setText("Target video selected");
+        } else {
+            ModelFileStore.Kind kind;
+            if (requestCode == PICK_SWAP_MODEL) kind = ModelFileStore.Kind.SWAP_MODEL;
+            else if (requestCode == PICK_ARCFACE_MODEL) kind = ModelFileStore.Kind.ARCFACE_MODEL;
+            else if (requestCode == PICK_EMAP) kind = ModelFileStore.Kind.EMAP_MATRIX;
+            else return;
+            progressStatus.setText("Importing model into private app storage…");
+            ioExecutor.execute(() -> {
+                try {
+                    ModelFileStore.importFile(this, selected, kind);
+                    runOnUiThread(() -> {
+                        modelStatus.setText(getModelStatus());
+                        progressStatus.setText("Model file imported locally");
+                    });
+                } catch (Exception error) {
+                    runOnUiThread(() -> finishWithError(error));
+                }
+            });
         }
+    }
+
+    private String getModelStatus() {
+        return "Local models: swap " + (ModelFileStore.isImported(this, ModelFileStore.Kind.SWAP_MODEL) ? "ready" : "missing")
+                + " | ArcFace " + (ModelFileStore.isImported(this, ModelFileStore.Kind.ARCFACE_MODEL) ? "ready" : "missing")
+                + " | EMAP " + (ModelFileStore.isImported(this, ModelFileStore.Kind.EMAP_MATRIX) ? "ready" : "missing");
     }
 
     private void startLocalDetection() {
