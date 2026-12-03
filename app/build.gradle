@@ -23,4 +23,6 @@ android {
 dependencies {
     // Local on-device inference. No user media is uploaded by this library.
     implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
+    // Bundled on-device face detector; no cloud image processing.
+    implementation 'com.google.mlkit:face-detection:16.1.7'
 }
