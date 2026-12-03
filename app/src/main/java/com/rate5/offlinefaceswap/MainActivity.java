@@ -192,6 +192,7 @@ public class MainActivity extends Activity {
         instruction.setTextSize(16);
         instruction.setPadding(24, 20, 24, 16);
         FrameLayout container = new FrameLayout(this);
+        final AlertDialog[] selectionDialog = new AlertDialog[1];
         FaceSelectionView selector = new FaceSelectionView(this, preview, faces, face -> {
             selectedFaceBox = new float[] {
                     face.bounds.left / (float) preview.getWidth(),
@@ -201,9 +202,8 @@ public class MainActivity extends Activity {
             };
             selectedFaceTimeUs = timeUs;
             progressStatus.setText("Target face selected");
-            new AlertDialog.Builder(this).setMessage("Selected face " + (faces.indexOf(face) + 1) + ". Continue to choose the output file?")
-                    .setPositiveButton("Continue", (d, which) -> createOutputDocument())
-                    .setNegativeButton("Cancel", null).show();
+            if (selectionDialog[0] != null) selectionDialog[0].dismiss();
+            createOutputDocument();
         });
         container.addView(selector, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, (int) (getResources().getDisplayMetrics().heightPixels * 0.48f)));
@@ -211,7 +211,7 @@ public class MainActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         content.addView(instruction, match());
         content.addView(container);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Select target face")
+        selectionDialog[0] = new AlertDialog.Builder(this).setTitle("Select target face")
                 .setView(content).setNegativeButton("Cancel", null).create();
         dialog.setOnDismissListener(d -> { if (!preview.isRecycled()) preview.recycle(); });
         dialog.show();
