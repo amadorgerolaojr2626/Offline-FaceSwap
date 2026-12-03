@@ -1,6 +1,10 @@
 package com.rate5.offlinefaceswap;
 
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Paint;
 import android.graphics.Rect;
 
 import java.util.Objects;
@@ -71,4 +75,84 @@ public final class FaceTensorPreprocessor {
         }
         return tensor;
     }
+    /**
+     * Aligns a face to the standard five-point ArcFace 112x112 template.
+     * Landmark order: left eye, right eye, nose, mouth left, mouth right.
+     */
+    public static Bitmap alignArcFace112(Bitmap image, float[] landmarks) {
+        Objects.requireNonNull(image, "image");
+        if (image.isRecycled() || landmarks == null || landmarks.length != 10) {
+            throw new IllegalArgumentException("Five valid facial landmarks are required.");
+        }
+
+        // Standard ArcFace reference coordinates for a 112 x 112 aligned crop.
+        float[] reference = {
+                38.2946f, 51.6963f,
+                73.5318f, 51.5014f,
+                56.0252f, 71.7366f,
+                41.5493f, 92.3655f,
+                70.7299f, 92.2041f
+        };
+        double sourceMeanX = 0, sourceMeanY = 0, targetMeanX = 0, targetMeanY = 0;
+        for (int i = 0; i < 5; i++) {
+            sourceMeanX += landmarks[i * 2];
+            sourceMeanY += landmarks[i * 2 + 1];
+            targetMeanX += reference[i * 2];
+            targetMeanY += reference[i * 2 + 1];
+        }
+        sourceMeanX /= 5.0;
+        sourceMeanY /= 5.0;
+        targetMeanX /= 5.0;
+        targetMeanY /= 5.0;
+
+        double denominator = 0, dot = 0, cross = 0;
+        for (int i = 0; i < 5; i++) {
+            double sx = landmarks[i * 2] - sourceMeanX;
+            double sy = landmarks[i * 2 + 1] - sourceMeanY;
+            double tx = reference[i * 2] - targetMeanX;
+            double ty = reference[i * 2 + 1] - targetMeanY;
+            denominator += sx * sx + sy * sy;
+            dot += sx * tx + sy * ty;
+            cross += sx * ty - sy * tx;
+        }
+        if (denominator < 1e-6) {
+            throw new IllegalArgumentException("Face landmarks are too close together to align.");
+        }
+        float a = (float) (dot / denominator);
+        float b = (float) (cross / denominator);
+        float translateX = (float) (targetMeanX - a * sourceMeanX + b * sourceMeanY);
+        float translateY = (float) (targetMeanY - b * sourceMeanX - a * sourceMeanY);
+
+        Matrix transform = new Matrix();
+        transform.setValues(new float[] {
+                a, -b, translateX,
+                b, a, translateY,
+                0, 0, 1
+        });
+        Bitmap aligned = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(aligned);
+        canvas.drawColor(Color.BLACK);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        canvas.drawBitmap(image, transform, paint);
+        return aligned;
+    }
+
+    /** Converts an aligned ArcFace crop to RGB NHWC float input in [-1, 1]. */
+    public static float[] toArcFaceNhwc(Bitmap aligned112) {
+        Objects.requireNonNull(aligned112, "aligned112");
+        if (aligned112.isRecycled() || aligned112.getWidth() != 112 || aligned112.getHeight() != 112) {
+            throw new IllegalArgumentException("Expected an aligned 112 x 112 face bitmap.");
+        }
+        int[] pixels = new int[112 * 112];
+        aligned112.getPixels(pixels, 0, 112, 0, 0, 112, 112);
+        float[] input = new float[pixels.length * 3];
+        for (int i = 0; i < pixels.length; i++) {
+            int color = pixels[i];
+            input[i * 3] = (((color >> 16) & 0xFF) - 127.5f) / 127.5f;
+            input[i * 3 + 1] = (((color >> 8) & 0xFF) - 127.5f) / 127.5f;
+            input[i * 3 + 2] = ((color & 0xFF) - 127.5f) / 127.5f;
+        }
+        return input;
+    }
+
 }
