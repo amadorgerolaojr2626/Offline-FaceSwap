@@ -3,7 +3,6 @@ package com.rate5.offlinefaceswap;
 import ai.onnxruntime.OnnxTensor;
 import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtSession;
-import ai.onnxruntime.TensorInfo;
 
 import java.io.File;
 import java.nio.FloatBuffer;
@@ -78,7 +77,7 @@ public final class OnnxFaceSwapModel implements AutoCloseable {
             inputs.put(SOURCE_INPUT, sourceTensor);
 
             try (OrtSession.Result result = session.run(inputs)) {
-                Object value = result.get(OUTPUT).get().getValue();
+                Object value = result.get(OUTPUT).getValue();
                 float[][][][] batch = (float[][][][]) value;
                 if (batch.length != 1 || batch[0].length != 3
                         || batch[0][0].length != FACE_SIZE
