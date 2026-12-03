@@ -56,11 +56,11 @@ public final class LocalFaceSwapSession implements AutoCloseable {
             alignedTarget = FaceTensorPreprocessor.alignSwap128(targetFrame, targetLandmarks);
             float[] targetTensor = FaceTensorPreprocessor.toRgbNchw(alignedTarget);
             float[] generated = swapModel.swapAlignedFace(targetTensor, mappedSourceIdentity);
-            lastFaceDiagnostic = identityDiagnostic + "\\n"
-                    + FaceSwapDiagnostics.tensorSummary("Aligned target", targetTensor) + "\\n"
+            lastFaceDiagnostic = identityDiagnostic + "\n"
+                    + FaceSwapDiagnostics.tensorSummary("Aligned target", targetTensor) + "\n"
                     + FaceSwapDiagnostics.tensorSummary("AI generated face", generated);
             swappedFace = bitmapFromNchw(generated);
-            lastFaceDiagnostic += "\\n" + FaceSwapDiagnostics.bitmapSummary("Generated face before blending", swappedFace);
+            lastFaceDiagnostic += "\n" + FaceSwapDiagnostics.bitmapSummary("Generated face before blending", swappedFace);
             return FaceFrameCompositor.composite(targetFrame, swappedFace,
                     targetLandmarks, targetFaceContour);
         } finally {
