@@ -51,7 +51,9 @@ public final class FaceFrameCompositor {
         try {
             Canvas canvas = new Canvas(output);
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-            canvas.drawBitmap(masked, frameToAligned, paint);
+            // The aligned face bitmap must be transformed back into original-frame coordinates.
+            // frameToAligned is only for mapping the detected contour into crop space.
+            canvas.drawBitmap(masked, alignedToFrame, paint);
             return output;
         } catch (RuntimeException error) {
             output.recycle();
