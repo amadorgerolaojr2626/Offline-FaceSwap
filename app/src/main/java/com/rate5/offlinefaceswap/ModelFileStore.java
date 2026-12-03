@@ -24,7 +24,7 @@ public final class ModelFileStore {
         SWAP_MODEL("reswapper.onnx", 1024L * 1024L * 1024L),
         ARCFACE_MODEL("arcface.onnx", 512L * 1024L * 1024L),
         // Accept either raw float32 or a NumPy .npy container for the 512x512 matrix.
-        EMAP_MATRIX("emap.bin", 2L * 1024L * 1024L);
+        EMAP_MATRIX("emap.bin", 16L * 1024L * 1024L);
 
         final String fileName;
         final long maxBytes;
