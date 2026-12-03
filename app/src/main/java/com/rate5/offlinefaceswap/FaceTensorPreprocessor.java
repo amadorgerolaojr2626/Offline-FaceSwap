@@ -77,7 +77,7 @@ public final class FaceTensorPreprocessor {
     }
     /**
      * Aligns a face to the standard five-point ArcFace 112x112 template.
-     * Landmark order: left eye, right eye, nose, mouth left, mouth right.
+     * Landmark order: viewer-left eye, viewer-right eye, nose, viewer-left mouth, viewer-right mouth.
      */
     public static Bitmap alignArcFace112(Bitmap image, float[] landmarks) {
         return alignToTemplate(image, landmarks, 112);
@@ -92,6 +92,11 @@ public final class FaceTensorPreprocessor {
         Objects.requireNonNull(image, "image");
         if (image.isRecycled() || landmarks == null || landmarks.length != 10) {
             throw new IllegalArgumentException("Five valid facial landmarks are required.");
+        }
+        for (float point : landmarks) {
+            if (!Float.isFinite(point)) {
+                throw new IllegalArgumentException("Face landmarks contain an invalid coordinate.");
+            }
         }
 
         float scale = outputSize / 112.0f;
