@@ -16,6 +16,7 @@ public final class VideoFrameProcessor {
     public interface Listener {
         void onProgress(int completedFrames, int totalFrames);
         void onFrame(long presentationTimeUs, Bitmap frame) throws Exception;
+        default void onDiagnostic(String summary) { }
     }
 
     private final Context appContext;
@@ -83,6 +84,7 @@ public final class VideoFrameProcessor {
                 float[] lastBox = startBox;
                 boolean selectionMatched = startBox != null;
                 boolean anchorMatched = false;
+                boolean diagnosticSent = false;
                 for (long timeUs = 0; timeUs < durationMs * 1000L; timeUs += intervalUs) {
                     if (cancelled.get()) break;
                     Bitmap decoded = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST);
@@ -107,6 +109,10 @@ public final class VideoFrameProcessor {
                             if (selected != null) {
                                 output = session.processFrame(decoded, selected.fivePointLandmarks, selected.faceContour);
                                 swappedFrames++;
+                                if (!diagnosticSent) {
+                                    listener.onDiagnostic(session.getLastFaceDiagnostic());
+                                    diagnosticSent = true;
+                                }
                                 if (atOrAfterAnchor) anchorMatched = true;
                                 lastBox = new float[] {
                                         selected.bounds.left / (float) decoded.getWidth(),
