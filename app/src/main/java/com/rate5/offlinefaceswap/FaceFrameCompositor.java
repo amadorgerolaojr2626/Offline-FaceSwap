@@ -62,14 +62,8 @@ public final class FaceFrameCompositor {
     }
 
     private static Matrix createAlignmentMatrix(float[] landmarks) {
-        float scale = SIZE / 112.0f;
-        float[] reference = {
-                38.2946f * scale, 51.6963f * scale,
-                73.5318f * scale, 51.5014f * scale,
-                56.0252f * scale, 71.7366f * scale,
-                41.5493f * scale, 92.3655f * scale,
-                70.7299f * scale, 92.2041f * scale
-        };
+        // Must mirror the exact ReSwapper 128px input alignment template.
+        float[] reference = FaceTensorPreprocessor.getSwap128ReferenceLandmarks();
         double sxMean = 0, syMean = 0, txMean = 0, tyMean = 0;
         for (int i = 0; i < 5; i++) {
             sxMean += landmarks[i * 2];
