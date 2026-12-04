@@ -49,7 +49,7 @@ public final class ModelInstaller {
                     "9ec5862d9ff1f723a7380ea89baf87cddec9c56670d4db766702657939284957"),
             new Asset("ghost_1_256.onnx",
                     "https://huggingface.co/facefusion/models-3.0.0/resolve/728b9659bd9691bf32cbf7f61af478d94b7ba81e/ghost_1_256.onnx",
-                    "4eac28021ae80128e9262080cf0da850e3190e41862650e9c805f9a516b3e924")
+                    "4eac28021ae80128e9262080cf0da850e3190e41862650c9e805f9a516b3e924")
     };
 
     private ModelInstaller() { }
