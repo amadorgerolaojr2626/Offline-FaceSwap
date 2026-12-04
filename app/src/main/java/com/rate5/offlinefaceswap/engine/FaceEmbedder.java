@@ -51,34 +51,30 @@ public class FaceEmbedder {
             throw new IllegalStateException("Model not initialized");
         }
 
-        // Preprocess image - align and resize
         Bitmap resizedFace = Bitmap.createScaledBitmap(faceBitmap, INPUT_SIZE, INPUT_SIZE, true);
-        float[] inputData = bitmapToFloatArray(resizedFace);
+        OnnxTensor inputTensor = null;
+        OrtSession.Result results = null;
+        try {
+            float[] inputData = bitmapToFloatArray(resizedFace);
+            long[] shape = {1, 3, INPUT_SIZE, INPUT_SIZE};
+            inputTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(inputData), shape);
 
-        // Create input tensor
-        long[] shape = {1, 3, INPUT_SIZE, INPUT_SIZE};
-        OnnxTensor inputTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(inputData), shape);
+            String inputName = session.getInputNames().iterator().next();
+            results = session.run(java.util.Collections.singletonMap(inputName, inputTensor));
 
-        // Get the actual input name from the model
-        String inputName = session.getInputNames().iterator().next();
-        
-        // Run inference
-        OrtSession.Result results = session.run(
-            java.util.Collections.singletonMap(inputName, inputTensor)
-        );
-
-        // Extract embedding
-        float[][] embedding = (float[][]) results.get(0).getValue();
-        
-        inputTensor.close();
-        results.close();
-
-        // Apply L2 normalization (CRITICAL for face recognition)
-        float[] normalizedEmbedding = l2Normalize(embedding[0]);
-        
-        return normalizedEmbedding;
+            float[][] embedding = (float[][]) results.get(0).getValue();
+            if (embedding == null || embedding.length == 0 || embedding[0] == null ||
+                    embedding[0].length != 512) {
+                throw new OrtException("Unexpected ArcFace embedding output shape");
+            }
+            return l2Normalize(embedding[0]);
+        } finally {
+            if (results != null) results.close();
+            if (inputTensor != null) inputTensor.close();
+            if (resizedFace != faceBitmap && !resizedFace.isRecycled()) resizedFace.recycle();
+        }
     }
-    
+
     /**
      * L2 normalization of the embedding vector
      * This is CRITICAL for proper face similarity comparison
