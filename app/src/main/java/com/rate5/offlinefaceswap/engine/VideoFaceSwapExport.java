@@ -51,7 +51,7 @@ public final class VideoFaceSwapExport {
         }
         File silentVideo = new File(parent == null ? outputMp4.getAbsoluteFile().getParentFile() : parent,
                 outputMp4.getName() + ".video-only.mp4");
-        Mp4VideoEncoder encoder = null;
+        Mp4VideoEncoder[] encoderHolder = new Mp4VideoEncoder[1];
         boolean encoded = false;
         try (VideoFrameReader reader = new VideoFrameReader(context, targetVideoUri)) {
             final long durationUs = reader.getDurationUs();
@@ -80,9 +80,8 @@ public final class VideoFaceSwapExport {
                     progress.onProgress(value);
                 }
             });
-            encoder = encoderHolder[0];
-            if (encoder == null) throw new IOException("No video frames could be decoded");
-            encoder.finish();
+            if (encoderHolder[0] == null) throw new IOException("No video frames could be decoded");
+            encoderHolder[0].finish();
             encoded = true;
         } finally {
             source.recycle();
@@ -103,7 +102,6 @@ public final class VideoFaceSwapExport {
         }
     }
 
-    private final Mp4VideoEncoder[] encoderHolder = new Mp4VideoEncoder[1];
 
     private static Bitmap decodeSource(Context context, Uri uri, int maxDimension) throws IOException {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
