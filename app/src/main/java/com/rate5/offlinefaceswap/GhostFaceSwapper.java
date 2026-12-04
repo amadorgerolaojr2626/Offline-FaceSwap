@@ -11,7 +11,7 @@ import java.io.IOException;
 import java.nio.FloatBuffer;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Set;
 
 /**
  * Experimental FaceFusion-compatible GHOST 256 ONNX inference wrapper.
@@ -60,11 +60,13 @@ public final class GhostFaceSwapper {
             inputs.put("target", targetTensor);
             inputs.put("source", sourceTensor);
             try (OrtSession.Result outputs = session.run(inputs)) {
-                Optional<ai.onnxruntime.OnnxValue> value = outputs.get("0");
-                if (!value.isPresent() || !(value.get().getValue() instanceof float[][][][])) {
+                Set<String> outputNames = session.getOutputNames();
+                if (outputNames.isEmpty()) throw new IOException("GHOST model exposes no output tensor.");
+                Object raw = outputs.get(outputNames.iterator().next()).get().getValue();
+                if (!(raw instanceof float[][][][])) {
                     throw new IOException("GHOST output 0 is missing or has an unexpected type.");
                 }
-                float[][][][] batch = (float[][][][]) value.get().getValue();
+                float[][][][] batch = (float[][][][]) raw;
                 if (batch.length != 1 || batch[0].length != 3
                         || batch[0][0].length != SIZE || batch[0][0][0].length != SIZE) {
                     throw new IOException("GHOST output must have shape [1,3,256,256].");
