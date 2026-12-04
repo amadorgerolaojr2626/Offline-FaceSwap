@@ -38,10 +38,11 @@ public final class Mp4AudioMuxer {
             int videoSourceTrack = findTrack(videoExtractor, "video/");
             int audioSourceTrack = findTrack(audioExtractor, "audio/");
             if (videoSourceTrack < 0) throw new IOException("Encoded input has no video track");
-            if (audioSourceTrack < 0) throw new IOException("Original input has no audio track");
+            // Audio is optional: some camera clips and screen recordings are silent.
 
             MediaFormat videoFormat = videoExtractor.getTrackFormat(videoSourceTrack);
-            MediaFormat audioFormat = audioExtractor.getTrackFormat(audioSourceTrack);
+            MediaFormat audioFormat = audioSourceTrack >= 0
+                    ? audioExtractor.getTrackFormat(audioSourceTrack) : null;
             File parent = outputFile.getParentFile();
             if (parent != null && !parent.exists() && !parent.mkdirs()) {
                 throw new IOException("Unable to create output directory");
@@ -52,9 +53,12 @@ public final class Mp4AudioMuxer {
 
             muxer = new MediaMuxer(outputFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             int outputVideoTrack = muxer.addTrack(videoFormat);
-            int outputAudioTrack = muxer.addTrack(audioFormat);
+            int outputAudioTrack = -1;
+            if (audioSourceTrack >= 0) {
+                outputAudioTrack = muxer.addTrack(audioFormat);
+                audioExtractor.selectTrack(audioSourceTrack);
+            }
             videoExtractor.selectTrack(videoSourceTrack);
-            audioExtractor.selectTrack(audioSourceTrack);
             muxer.start();
             muxerStarted = true;
 
@@ -63,7 +67,7 @@ public final class Mp4AudioMuxer {
             MediaCodec.BufferInfo videoInfo = new MediaCodec.BufferInfo();
             MediaCodec.BufferInfo audioInfo = new MediaCodec.BufferInfo();
             boolean videoDone = false;
-            boolean audioDone = false;
+            boolean audioDone = audioSourceTrack < 0;
 
             while (!videoDone || !audioDone) {
                 long videoTime = videoDone ? Long.MAX_VALUE : videoExtractor.getSampleTime();
