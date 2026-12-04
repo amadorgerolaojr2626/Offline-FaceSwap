@@ -72,36 +72,37 @@ public class FaceDetector {
         Log.d(TAG, "=== FACE DETECTION START ===");
         Log.d(TAG, "Input bitmap: " + bitmap.getWidth() + "x" + bitmap.getHeight() + ", config=" + bitmap.getConfig());
 
-        // Preprocess image with aspect ratio preservation
+        // Preprocess image with aspect ratio preservation.
+        // Always release the 640x640 working bitmap and ONNX resources: video
+        // processing invokes this method repeatedly and otherwise leaks memory.
         Bitmap resizedBitmap = resizeWithPadding(bitmap);
-        float[] inputData = bitmapToFloatArray(resizedBitmap);
+        OnnxTensor inputTensor = null;
+        OrtSession.Result results = null;
+        try {
+            float[] inputData = bitmapToFloatArray(resizedBitmap);
 
-        // Create input tensor
-        long[] shape = {1, 3, INPUT_SIZE, INPUT_SIZE};
-        OnnxTensor inputTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(inputData), shape);
+            long[] shape = {1, 3, INPUT_SIZE, INPUT_SIZE};
+            inputTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(inputData), shape);
 
-        // Get the actual input name from the model
-        String inputName = session.getInputNames().iterator().next();
-        
-        // Run inference
-        OrtSession.Result results = session.run(
-            java.util.Collections.singletonMap(inputName, inputTensor)
-        );
+            String inputName = session.getInputNames().iterator().next();
+            results = session.run(
+                    java.util.Collections.singletonMap(inputName, inputTensor)
+            );
 
-        // Parse results with default threshold (0.5)
-        List<Face> faces = parseDetections(results, bitmap.getWidth(), bitmap.getHeight());
-        
-        // If no faces found, try again with lower threshold
-        if (faces.isEmpty()) {
-            Log.w(TAG, "No faces found with threshold 0.5, trying with lower threshold 0.3");
-            faces = parseDetectionsWithThreshold(results, bitmap.getWidth(), bitmap.getHeight(), 0.3f);
+            List<Face> faces = parseDetections(results, bitmap.getWidth(), bitmap.getHeight());
+
+            if (faces.isEmpty()) {
+                Log.w(TAG, "No faces found with threshold 0.5, trying with lower threshold 0.3");
+                faces = parseDetectionsWithThreshold(results, bitmap.getWidth(), bitmap.getHeight(), 0.3f);
+            }
+
+            Log.d(TAG, "Final detection result: " + faces.size() + " face(s) found");
+            return faces;
+        } finally {
+            if (results != null) results.close();
+            if (inputTensor != null) inputTensor.close();
+            if (!resizedBitmap.isRecycled()) resizedBitmap.recycle();
         }
-        
-        inputTensor.close();
-        results.close();
-
-        Log.d(TAG, "Final detection result: " + faces.size() + " face(s) found");
-        return faces;
     }
     
     private Bitmap resizeWithPadding(Bitmap source) {
