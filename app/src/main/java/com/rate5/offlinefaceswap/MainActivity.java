@@ -138,7 +138,11 @@ public class MainActivity extends Activity {
             } finally {
                 if (source != null) source.recycle();
                 if (frame != null) frame.recycle();
-                retriever.release();
+                try {
+                    retriever.release();
+                } catch (Exception ignored) {
+                    // Releasing media metadata resources must not crash cleanup.
+                }
             }
         });
     }
