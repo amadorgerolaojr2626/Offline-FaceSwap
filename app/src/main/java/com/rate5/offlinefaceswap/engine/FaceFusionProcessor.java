@@ -233,7 +233,11 @@ public class FaceFusionProcessor {
             throw new IllegalArgumentException("A valid 512-value source embedding is required");
         }
         List<FaceDetector.Face> targetFaces = faceDetector.detectFaces(targetImage);
-        if (targetFaces.isEmpty()) throw new Exception("No face detected in this video frame.");
+        if (targetFaces.isEmpty()) {
+            // A sampled video frame may contain scenery or a temporary cut with no face.
+            // Preserve that frame unchanged instead of aborting the entire export.
+            return targetImage.copy(Bitmap.Config.ARGB_8888, false);
+        }
 
         FaceDetector.Face targetFace = targetFaces.get(0);
         Bitmap alignedTarget = ImageUtils.alignFace(targetImage, targetFace.landmarks, 128);
