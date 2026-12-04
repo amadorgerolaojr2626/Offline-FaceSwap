@@ -88,7 +88,7 @@ public final class GhostFaceSwapper {
         return tensor;
     }
 
-    private static Bitmap nchwToBitmap(float[][] chw) throws IOException {
+    private static Bitmap nchwToBitmap(float[][][] chw) throws IOException {
         Bitmap output = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
         int[] pixels = new int[SIZE * SIZE];
         for (int y = 0; y < SIZE; y++) {
