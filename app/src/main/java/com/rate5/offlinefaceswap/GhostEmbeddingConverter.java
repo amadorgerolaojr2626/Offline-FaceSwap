@@ -8,15 +8,14 @@ import ai.onnxruntime.OrtSession;
 import java.io.IOException;
 import java.nio.FloatBuffer;
 import java.util.Collections;
-import java.util.Optional;
+import java.util.Set;
 
 /**
  * Runs FaceFusion's crossface_ghost embedding converter.
  *
  * The converter accepts a raw 512D source embedding. Its 512D output is
  * L2-normalized here, matching the documented FaceFusion GHOST preparation.
- * This does not establish that AuraFace's embedding distribution is compatible
- * with the converter; that requires paired real-face validation.
+ * The input must be the raw matching ArcFace w600k_r50 embedding.
  */
 public final class GhostEmbeddingConverter {
     public static final int EMBEDDING_SIZE = 512;
@@ -46,11 +45,13 @@ public final class GhostEmbeddingConverter {
         try (OnnxTensor tensor = OnnxTensor.createTensor(environment,
                 FloatBuffer.wrap(rawEmbedding.clone()), new long[]{1, EMBEDDING_SIZE});
              OrtSession.Result outputs = session.run(Collections.singletonMap("input", tensor))) {
-            Optional<ai.onnxruntime.OnnxValue> value = outputs.get("output");
-            if (!value.isPresent() || !(value.get().getValue() instanceof float[][])) {
+            Set<String> outputNames = session.getOutputNames();
+            if (outputNames.isEmpty()) throw new IOException("GHOST converter exposes no output tensor.");
+            Object raw = outputs.get(outputNames.iterator().next()).get().getValue();
+            if (!(raw instanceof float[][])) {
                 throw new IOException("GHOST converter output is missing or has an unexpected type.");
             }
-            float[][] batch = (float[][]) value.get().getValue();
+            float[][] batch = (float[][]) raw;
             if (batch.length != 1 || batch[0].length != EMBEDDING_SIZE) {
                 throw new IOException("GHOST converter output must be one 512D vector.");
             }
