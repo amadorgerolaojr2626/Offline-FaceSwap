@@ -80,24 +80,29 @@ public class FaceEmbedder {
      * This is CRITICAL for proper face similarity comparison
      */
     private float[] l2Normalize(float[] embedding) {
-        float norm = 0.0f;
-        
-        // Calculate L2 norm
+        if (embedding == null || embedding.length != 512) {
+            throw new IllegalStateException("ArcFace must return a 512-value embedding");
+        }
+
+        // Accumulate in double precision and reject invalid model output rather
+        // than passing a zero/NaN identity vector into the INSwapper stage.
+        double normSquared = 0.0;
         for (float value : embedding) {
-            norm += value * value;
-        }
-        norm = (float) Math.sqrt(norm);
-        
-        // Normalize to unit length
-        if (norm > 0) {
-            float[] normalized = new float[embedding.length];
-            for (int i = 0; i < embedding.length; i++) {
-                normalized[i] = embedding[i] / norm;
+            if (Float.isNaN(value) || Float.isInfinite(value)) {
+                throw new IllegalStateException("ArcFace returned a non-finite embedding value");
             }
-            return normalized;
+            normSquared += (double) value * value;
         }
-        
-        return embedding;
+        double norm = Math.sqrt(normSquared);
+        if (!(norm > 1.0e-12) || Double.isNaN(norm) || Double.isInfinite(norm)) {
+            throw new IllegalStateException("ArcFace returned an empty or invalid face embedding");
+        }
+
+        float[] normalized = new float[embedding.length];
+        for (int i = 0; i < embedding.length; i++) {
+            normalized[i] = (float) (embedding[i] / norm);
+        }
+        return normalized;
     }
 
     private float[] bitmapToFloatArray(Bitmap bitmap) {
