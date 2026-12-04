@@ -9,16 +9,14 @@ import ai.onnxruntime.OrtSession;
 
 import java.io.IOException;
 import java.nio.FloatBuffer;
-import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 
 /**
  * Experimental FaceFusion-compatible GHOST 256 ONNX inference wrapper.
- *
- * Both the aligned target crop and converted source identity are supplied
- * locally. Input image normalization is RGB [0,1] -> [-1,1]. The returned
- * bitmap is only the generated aligned face crop; full-frame compositing,
- * temporal consistency and MP4 encoding are separate unfinished stages.
+ * The result is a generated aligned face crop only; compositing, temporal
+ * consistency and MP4 encoding remain separate unfinished stages.
  */
 public final class GhostFaceSwapper {
     public static final int SIZE = 256;
@@ -53,24 +51,26 @@ public final class GhostFaceSwapper {
         }
 
         float[] target = imageToNchw(alignedTarget);
+        Map<String, OnnxTensor> inputs = new HashMap<>();
         try (OnnxTensor targetTensor = OnnxTensor.createTensor(environment,
                     FloatBuffer.wrap(target), new long[]{1, 3, SIZE, SIZE});
              OnnxTensor sourceTensor = OnnxTensor.createTensor(environment,
                     FloatBuffer.wrap(convertedSourceEmbedding.clone()),
-                    new long[]{1, EMBEDDING_SIZE});
-             OrtSession.Result outputs = session.run(java.util.Map.of(
-                    "target", targetTensor, "source", sourceTensor))) {
-
-            Optional<ai.onnxruntime.OnnxValue> value = outputs.get("0");
-            if (!value.isPresent() || !(value.get().getValue() instanceof float[][][][])) {
-                throw new IOException("GHOST output 0 is missing or has an unexpected type.");
+                    new long[]{1, EMBEDDING_SIZE})) {
+            inputs.put("target", targetTensor);
+            inputs.put("source", sourceTensor);
+            try (OrtSession.Result outputs = session.run(inputs)) {
+                Optional<ai.onnxruntime.OnnxValue> value = outputs.get("0");
+                if (!value.isPresent() || !(value.get().getValue() instanceof float[][][][])) {
+                    throw new IOException("GHOST output 0 is missing or has an unexpected type.");
+                }
+                float[][][][] batch = (float[][][][]) value.get().getValue();
+                if (batch.length != 1 || batch[0].length != 3
+                        || batch[0][0].length != SIZE || batch[0][0][0].length != SIZE) {
+                    throw new IOException("GHOST output must have shape [1,3,256,256].");
+                }
+                return nchwToBitmap(batch[0]);
             }
-            float[][][][] batch = (float[][][][]) value.get().getValue();
-            if (batch.length != 1 || batch[0].length != 3
-                    || batch[0][0].length != SIZE || batch[0][0][0].length != SIZE) {
-                throw new IOException("GHOST output must have shape [1,3,256,256].");
-            }
-            return nchwToBitmap(batch[0]);
         }
     }
 
