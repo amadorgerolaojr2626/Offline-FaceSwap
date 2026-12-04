@@ -7,7 +7,7 @@ import android.graphics.Bitmap;
  * Owns the local ONNX face-swap pipeline.
  * Call initialize() and swap() from a background executor, never the UI thread.
  */
-public final class FaceSwapEngine {
+public final class FaceSwapEngine implements AutoCloseable {
     private final FaceDetector detector;
     private final FaceEmbedder embedder;
     private final FaceSwapper swapper;
@@ -23,11 +23,16 @@ public final class FaceSwapEngine {
 
     public synchronized void initialize() throws Exception {
         if (initialized) return;
-        detector.initialize();
-        embedder.initialize();
-        swapper.initialize();
-        processor = new FaceFusionProcessor(detector, embedder, swapper);
-        initialized = true;
+        try {
+            detector.initialize();
+            embedder.initialize();
+            swapper.initialize();
+            processor = new FaceFusionProcessor(detector, embedder, swapper);
+            initialized = true;
+        } catch (Exception error) {
+            close();
+            throw error;
+        }
     }
 
     /** Returns a new bitmap; caller owns and must recycle it when finished. */
@@ -54,7 +59,17 @@ public final class FaceSwapEngine {
         return processor.processFaceFusionWithEmbedding(targetFrame, sourceEmbedding);
     }
 
-    public boolean isInitialized() {
+    public synchronized boolean isInitialized() {
         return initialized;
+    }
+
+    /** Release all ONNX sessions when the app no longer needs the engine. */
+    @Override
+    public synchronized void close() {
+        initialized = false;
+        processor = null;
+        detector.close();
+        embedder.close();
+        swapper.close();
     }
 }
