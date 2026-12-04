@@ -38,6 +38,22 @@ public final class FaceSwapEngine {
         return processor.processFaceFusion(sourceFace, targetImage);
     }
 
+    /** Compute the source identity vector once before processing a video. */
+    public float[] prepareSourceEmbedding(Bitmap sourceFace) throws Exception {
+        if (!initialized || processor == null) {
+            throw new IllegalStateException("Face-swap models are not initialized");
+        }
+        return processor.prepareSourceEmbedding(sourceFace);
+    }
+
+    /** Process a frame using a precomputed source identity vector. */
+    public Bitmap swapWithEmbedding(Bitmap targetFrame, float[] sourceEmbedding) throws Exception {
+        if (!initialized || processor == null) {
+            throw new IllegalStateException("Face-swap models are not initialized");
+        }
+        return processor.processFaceFusionWithEmbedding(targetFrame, sourceEmbedding);
+    }
+
     public boolean isInitialized() {
         return initialized;
     }
