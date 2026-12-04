@@ -87,6 +87,50 @@ public class ModelDownloader {
             + (lastException != null ? lastException.getMessage() : "Unknown error"));
     }
 
+
+    /**
+     * Downloads the required INSwapper embedding transform (EMAP).
+     * The binary is 8-byte little-endian dimensions followed by 512x512 float32 values.
+     */
+    public File getEmapFile() throws Exception {
+        File output = new File(context.getFilesDir(), "emap.bin");
+        if (output.exists() && output.length() == 1048584L) return output;
+        File temp = new File(context.getFilesDir(), "emap.bin.part");
+        if (temp.exists()) temp.delete();
+        URL url = new URL("https://raw.githubusercontent.com/Parasaran-Python/android-face-fusion/master/app/src/main/assets/emap.bin");
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        connection.setInstanceFollowRedirects(true);
+        connection.setConnectTimeout(30000);
+        connection.setReadTimeout(120000);
+        connection.setRequestProperty("User-Agent", "OfflineFaceSwap/1.0");
+        try {
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) {
+                throw new Exception("EMAP download failed: HTTP " + status);
+            }
+            try (InputStream in = new BufferedInputStream(connection.getInputStream());
+                 FileOutputStream out = new FileOutputStream(temp)) {
+                byte[] buffer = new byte[16384];
+                int count;
+                long total = 0;
+                while ((count = in.read(buffer)) != -1) {
+                    total += count;
+                    if (total > 1048584L) throw new Exception("Invalid EMAP file size");
+                    out.write(buffer, 0, count);
+                }
+                out.flush();
+                if (total != 1048584L) throw new Exception("Incomplete EMAP file: " + total + " bytes");
+            }
+            if (!temp.renameTo(output)) throw new Exception("Unable to save EMAP file");
+            return output;
+        } catch (Exception error) {
+            temp.delete();
+            throw error;
+        } finally {
+            connection.disconnect();
+        }
+    }
+
     private long getMinExpectedSize(String modelName) {
         switch (modelName) {
             case "det_10g.onnx": return 10 * 1024 * 1024L; // ~16 MB
