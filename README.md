@@ -109,3 +109,18 @@ MediaCodec video encoder, no audio/video timestamp synchronization, and no
 app UI/background worker integration. Output callbacks must consume or copy
 each bitmap immediately. The MP4 muxer helper is separate and expects an
 already-encoded video file.
+
+
+### Sampled MP4 export pipeline (preview)
+
+Added:
+- `engine/Mp4VideoEncoder.java`: Android MediaCodec H.264 encoder that accepts processed bitmaps and presentation timestamps and writes a video-only MP4.
+- `engine/VideoFaceSwapExport.java`: orchestration helper that loads the source photo, samples target-video frames, runs the local face-swap engine, encodes processed frames, and restores the original audio using `Mp4AudioMuxer`.
+
+Important limitations:
+- This is a sampled-frame prototype, not a frame-accurate editor. The default caller must choose a frame interval; a 100 ms interval produces about 10 fps and can look choppy compared with the source.
+- Device codec support for flexible YUV input varies. It has not yet been tested on the target Infinix/MediaTek phone.
+- The export helper is not connected to the app UI or a foreground background-processing service yet.
+- Model initialization still requires downloading large ONNX model files the first time. Inference is intended to run locally after download.
+- Output compatibility, audio/video synchronization, memory use, and long-video stability require on-device testing before release.
+- Use only media you own or have permission to edit. Protections against non-consensual intimate imagery and sexual imagery involving minors must remain in place.
