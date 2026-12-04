@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
 
@@ -46,6 +47,7 @@ public final class FaceCompositor {
         try {
             Canvas maskCanvas = new Canvas(masked);
             Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
             maskPaint.setShader(new RadialGradient(
                     SIZE / 2f, SIZE / 2f, SIZE * 0.70f,
                     new int[]{Color.WHITE, Color.WHITE, Color.TRANSPARENT},
