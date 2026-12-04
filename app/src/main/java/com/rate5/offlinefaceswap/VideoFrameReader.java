@@ -54,7 +54,7 @@ public final class VideoFrameReader implements AutoCloseable {
         } catch (RuntimeException | IOException error) {
             try {
                 retriever.release();
-            } catch (RuntimeException ignored) { }
+            } catch (RuntimeException | IOException ignored) { }
             if (error instanceof IOException) throw (IOException) error;
             throw new IOException("Could not open the selected video.", error);
         }
@@ -98,7 +98,9 @@ public final class VideoFrameReader implements AutoCloseable {
     public void close() {
         if (!closed) {
             closed = true;
-            retriever.release();
+            try {
+                retriever.release();
+            } catch (IOException ignored) { }
         }
     }
 
