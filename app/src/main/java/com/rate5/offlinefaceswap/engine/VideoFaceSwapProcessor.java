@@ -43,13 +43,15 @@ public final class VideoFaceSwapProcessor {
             throw new IllegalStateException("Initialize the face-swap engine before video processing");
         }
         cancelled.set(false);
+        // Extract source identity once; do not repeat detector + ArcFace inference on every frame.
+        final float[] sourceEmbedding = engine.prepareSourceEmbedding(sourceFace);
         try (VideoFrameReader reader = new VideoFrameReader(context, targetVideo)) {
             final long duration = reader.getDurationUs();
             reader.readFrames(intervalMs, maxWidth, (timeUs, frame) -> {
                 if (cancelled.get() || Thread.currentThread().isInterrupted()) {
                     throw new InterruptedException("Video face swap cancelled");
                 }
-                Bitmap swapped = engine.swap(sourceFace, frame);
+                Bitmap swapped = engine.swapWithEmbedding(frame, sourceEmbedding);
                 try {
                     output.onProcessedFrame(timeUs, swapped);
                 } finally {
