@@ -192,43 +192,43 @@ public class FaceSwapper {
             throw new IllegalStateException("Model not initialized");
         }
 
-        // Preprocess target face
         Bitmap resizedTarget = Bitmap.createScaledBitmap(targetFace, INPUT_SIZE, INPUT_SIZE, true);
-        float[] targetData = bitmapToFloatArray(resizedTarget);
+        OnnxTensor targetTensor = null;
+        OnnxTensor embeddingTensor = null;
+        OrtSession.Result results = null;
+        try {
+            float[] targetData = bitmapToFloatArray(resizedTarget);
+            float[] transformedEmbedding = applyEmapTransformation(sourceEmbedding);
 
-        // Transform source embedding with emap (matching Python code)
-        // Python: latent = np.dot(latent, self.emap)
-        //         latent /= np.linalg.norm(latent)
-        float[] transformedEmbedding = applyEmapTransformation(sourceEmbedding);
-        
-        // Create input tensors
-        long[] imageShape = {1, 3, INPUT_SIZE, INPUT_SIZE};
-        long[] embeddingShape = {1, transformedEmbedding.length};
-        
-        OnnxTensor targetTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(targetData), imageShape);
-        OnnxTensor embeddingTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(transformedEmbedding), embeddingShape);
+            long[] imageShape = {1, 3, INPUT_SIZE, INPUT_SIZE};
+            long[] embeddingShape = {1, transformedEmbedding.length};
 
-        // Use resolved input names (determined by shape during initialization)
-        Log.d(TAG, "Model input names: image=" + imageInputName + ", embedding=" + embeddingInputName);
+            targetTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(targetData), imageShape);
+            embeddingTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(transformedEmbedding), embeddingShape);
 
-        // Run inference
-        java.util.Map<String, OnnxTensor> inputs = new java.util.HashMap<>();
-        inputs.put(imageInputName, targetTensor);
-        inputs.put(embeddingInputName, embeddingTensor);
-        
-        OrtSession.Result results = session.run(inputs);
+            Log.d(TAG, "Model input names: image=" + imageInputName + ", embedding=" + embeddingInputName);
 
-        // Get swapped face
-        float[][][][] outputData = (float[][][][]) results.get(0).getValue();
-        Bitmap swappedFace = floatArrayToBitmap(outputData[0]);
-        
-        targetTensor.close();
-        embeddingTensor.close();
-        results.close();
+            java.util.Map<String, OnnxTensor> inputs = new java.util.HashMap<>();
+            inputs.put(imageInputName, targetTensor);
+            inputs.put(embeddingInputName, embeddingTensor);
 
-        return swappedFace;
+            results = session.run(inputs);
+            float[][][][] outputData = (float[][][][]) results.get(0).getValue();
+            if (outputData == null || outputData.length == 0 ||
+                    outputData[0] == null || outputData[0].length != 3 ||
+                    outputData[0][0] == null || outputData[0][0].length != INPUT_SIZE ||
+                    outputData[0][0][0] == null || outputData[0][0][0].length != INPUT_SIZE) {
+                throw new OrtException("Unexpected INSwapper output tensor shape");
+            }
+            return floatArrayToBitmap(outputData[0]);
+        } finally {
+            if (results != null) results.close();
+            if (embeddingTensor != null) embeddingTensor.close();
+            if (targetTensor != null) targetTensor.close();
+            if (resizedTarget != targetFace && !resizedTarget.isRecycled()) resizedTarget.recycle();
+        }
     }
-    
+
     /**
      * Apply emap transformation to embedding
      * Matches Python: latent = np.dot(latent, self.emap); latent /= np.linalg.norm(latent)
