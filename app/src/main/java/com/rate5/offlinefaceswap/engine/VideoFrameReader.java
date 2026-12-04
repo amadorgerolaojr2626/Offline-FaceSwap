@@ -39,7 +39,7 @@ public final class VideoFrameReader implements AutoCloseable {
             if (durationMs == null) throw new IOException("Video duration is unavailable");
             durationUs = Long.parseLong(durationMs) * 1000L;
             if (durationUs <= 0) throw new IOException("Video is empty or unreadable");
-        } catch (RuntimeException | NumberFormatException error) {
+        } catch (RuntimeException error) {
             close();
             throw new IOException("Unable to open this video", error);
         }
