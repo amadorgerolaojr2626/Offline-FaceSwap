@@ -82,3 +82,14 @@ frame, track a face between frames, swap the face, encode MP4, or preserve audio
 It is not yet connected to the app interface and is not a finished video
 export pipeline. A production implementation still needs a MediaCodec-based
 decoder/encoder and MediaMuxer audio/video muxing.
+
+
+### MP4 audio muxing helper preview
+
+Added `engine/Mp4AudioMuxer.java`. It copies an already-encoded MP4
+video track and the original video's audio track into a new MP4 using
+Android's `MediaExtractor` and `MediaMuxer`, without re-encoding those
+tracks. This is only the final muxing helper: the app still lacks the
+frame-accurate MediaCodec decoder, video encoder, timestamp synchronization,
+orientation handling, and end-to-end UI/background job integration. It has
+not yet been validated on physical devices or with varied source codecs.
