@@ -4,13 +4,14 @@ A clean Android project replacing the previous prototype. The project is designe
 
 ## Current status
 
-This commit is a fresh app foundation, not a completed face-swap engine. It provides:
+This is an in-progress app, not yet a completed face-swap engine. It currently provides:
 - Native Android photo and video selection.
+- ONNX Runtime Android CPU dependency and a private model-session bootstrap for ARM64-compatible inference.
 - A clean app structure with no remote API or media-upload code.
-- An explicit permission/consent reminder before any future processing.
+- An explicit permission/consent reminder.
 - A GitHub Actions workflow that builds a debug APK.
 
-Face detection, tracking, alignment, model inference, background processing, and MP4 export are not yet integrated. The app intentionally does not pretend that selecting media has performed a face swap.
+Face detection, tracking, alignment, actual swap-model inference, compositing, background video processing, and MP4 export are not yet integrated. No licensed model weights are bundled yet. The app intentionally does not pretend that selecting media or opening an inference session has performed a face swap.
 
 See [ENGINE_INTEGRATION.md](ENGINE_INTEGRATION.md) for the implementation milestones, MediaTek-first backend plan, and model/code licensing review.
 
