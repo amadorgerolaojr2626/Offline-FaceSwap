@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
         worker = Executors.newSingleThreadExecutor();
         FaceDetectorOptions options = new FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
-                .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
+                .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
                 .setContourMode(FaceDetectorOptions.CONTOUR_MODE_NONE)
                 .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
                 .build();
@@ -126,8 +126,13 @@ public class MainActivity extends Activity {
                 } else if (targetFaces.isEmpty()) {
                     message = "No face detected in the video's first frame. Try a video with a visible face near the beginning.";
                 } else {
-                    message = "Detection successful: " + sourceFaces.size() + " face(s) in the photo; "
-                            + targetFaces.size() + " face(s) in the first video frame. Swapping is not implemented yet.";
+                    int sourcePoints = countAlignmentLandmarks(sourceFaces.get(0));
+                    int targetPoints = countAlignmentLandmarks(targetFaces.get(0));
+                    message = "Face analysis successful: " + sourceFaces.size() + " face(s) in the photo ("
+                            + sourcePoints + "/5 alignment points on the first face); "
+                            + targetFaces.size() + " face(s) in the first video frame ("
+                            + targetPoints + "/5 points on the first face). This prepares face alignment; "
+                            + "face replacement is not connected yet.";
                 }
                 runOnUiThread(() -> resultStatus.setText(message));
             } catch (Exception e) {
@@ -145,6 +150,21 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    private int countAlignmentLandmarks(Face face) {
+        int count = 0;
+        int[] required = {
+                com.google.mlkit.vision.face.FaceLandmark.LEFT_EYE,
+                com.google.mlkit.vision.face.FaceLandmark.RIGHT_EYE,
+                com.google.mlkit.vision.face.FaceLandmark.NOSE_BASE,
+                com.google.mlkit.vision.face.FaceLandmark.LEFT_MOUTH,
+                com.google.mlkit.vision.face.FaceLandmark.RIGHT_MOUTH
+        };
+        for (int type : required) {
+            if (face.getLandmark(type) != null) count++;
+        }
+        return count;
     }
 
     private Bitmap decodeSampledImage(Uri uri, int maxDimension) throws Exception {
