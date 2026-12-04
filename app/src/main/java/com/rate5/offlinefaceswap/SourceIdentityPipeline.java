@@ -10,26 +10,22 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * Experimental still-image identity preparation pipeline:
- * YuNet -> five-point alignment -> AuraFace raw embedding -> GHOST converter.
- *
- * Requires one clearly visible face in the source photo. The returned vector
- * is the normalized converted identity embedding expected by GHOST. This
- * pipeline does not prove the embedding domain is compatible with GHOST.
+ * Source identity preparation matching FaceFusion's GHOST pipeline:
+ * YuNet -> ArcFace 112 v2 alignment -> ArcFace w600k_r50 -> crossface_ghost.
  */
 public final class SourceIdentityPipeline {
     private final YuNetFaceDetector detector;
-    private final AuraFaceEmbedder embedder;
+    private final ArcFaceEmbedder embedder;
     private final GhostEmbeddingConverter converter;
 
     public SourceIdentityPipeline(OrtEnvironment environment, OrtSession detectorSession,
                                    OrtSession identitySession, OrtSession converterSession) {
         detector = new YuNetFaceDetector(environment, detectorSession);
-        embedder = new AuraFaceEmbedder(environment, identitySession);
+        embedder = new ArcFaceEmbedder(environment, identitySession);
         converter = new GhostEmbeddingConverter(environment, converterSession);
     }
 
-    /** Returns one converted 512D source identity vector. */
+    /** Returns one normalized 512D identity vector expected by GHOST. */
     public float[] prepare(Bitmap sourcePhoto) throws OrtException, IOException {
         List<YuNetFaceDetector.Face> faces = detector.detect(sourcePhoto);
         if (faces.isEmpty()) {
