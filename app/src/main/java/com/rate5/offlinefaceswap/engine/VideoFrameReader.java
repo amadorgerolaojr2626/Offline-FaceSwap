@@ -97,7 +97,7 @@ public final class VideoFrameReader implements AutoCloseable {
     public void close() {
         if (!closed) {
             closed = true;
-            retriever.release();
+            try { retriever.release(); } catch (IOException ignored) { }
         }
     }
 }
