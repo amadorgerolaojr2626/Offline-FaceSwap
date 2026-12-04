@@ -31,6 +31,27 @@ Its model card states Apache-2.0, describes training from scratch on CC BY Open 
 - FaceFusion Mobile converted model bundles: the surfaced model catalogue lists mixed licenses, including Non-Commercial and ResearchRAIL assets. Do not import the bundle wholesale.
 - A third-party Android implementation is not a substitute for checking each model's license and does not establish compatibility with our MediaTek device.
 
+
+## Android integration findings (2026-12-04 follow-up)
+
+The original AI-Forever GHOST repository is an Apache-2.0 Python/PyTorch reference implementation, but it is not a ready-made Android ONNX package. Its published inference script initializes multiple separate components: the GHOST generator, an ArcFace iresnet100 identity encoder, a face-cropping detector, and a 106-point landmark model. Its example uses CUDA/PyTorch, so that script cannot simply be copied into this Java/ONNX Android app.
+
+The ONNX files listed in FaceFusion's model catalogue are a distinct deployment route. FaceFusion specifies ghost_1_256.onnx (or variants) plus crossface_ghost.onnx, with a 256x256 swapper input, arcface_112_v1 alignment template, and RGB normalization from [0,1] to [-1,1] (mean/std 0.5). The exact converter filename matters: FaceFusion's current catalogue uses crossface_ghost.onnx. Do not substitute similarly named converter files from unrelated forks without verifying hashes, tensor contracts and provenance.
+
+### Remaining blockers before implementation
+
+- Identify a redistributable ArcFace-compatible identity encoder whose weights and training-data terms are clear. The GHOST repository's arcface_model/backbone.pth is a PyTorch checkpoint; its presence in the repo does not by itself establish that the weights can be bundled or converted for this app.
+- Verify the detector and landmark weights independently. A detector-only SCRFD export does not supply the five-point alignment landmarks required by the FaceFusion arcface_112_v1 template.
+- Obtain the actual ONNX model files from a trusted, license-compatible source; record SHA-256 hashes and verify their input/output names, shapes and types before wiring inference.
+- Test all models on ARM64 Android with ONNX Runtime CPU. Desktop model metadata is not proof of mobile compatibility, memory fit or acceptable speed.
+
+### Sources checked
+
+- AI-Forever GHOST inference entry point: https://github.com/ai-forever/ghost/blob/main/inference.py
+- AI-Forever GHOST inference pipeline: https://github.com/ai-forever/ghost/blob/main/utils/inference/core.py
+- FaceFusion's current GHOST model metadata and model pair: https://github.com/facefusion/facefusion/blob/master/facefusion/processors/modules/face_swapper/core.py
+- AI-Forever GHOST repository and Apache-2.0 license: https://github.com/ai-forever/ghost
+
 ## Implementation gate
 
 Before enabling the app's Start button, the project must have:
