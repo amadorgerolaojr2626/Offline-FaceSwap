@@ -15,6 +15,7 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -188,7 +189,37 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Import all three compatible AI model files first.", Toast.LENGTH_LONG).show();
             return;
         }
-        showFaceSelectionPreview();
+        showConsentConfirmation();
+    }
+
+    /**
+     * Required per-export confirmation. This is a user attestation, not an automated
+     * consent detector; the app must not be used for non-consensual intimate imagery
+     * or sexual content involving anyone under 18.
+     */
+    private void showConsentConfirmation() {
+        CheckBox confirmation = new CheckBox(this);
+        confirmation.setText("I have permission from the people whose faces appear in the source photo and target video. I will not create non-consensual intimate imagery, sexual content involving anyone under 18, or deceptive impersonations.");
+        confirmation.setTextSize(15);
+        confirmation.setPadding(24, 20, 24, 20);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Confirm authorized use")
+                .setView(confirmation)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("I confirm and continue", null)
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            Button continueButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            continueButton.setEnabled(false);
+            confirmation.setOnCheckedChangeListener((button, checked) ->
+                    continueButton.setEnabled(checked));
+            continueButton.setOnClickListener(view -> {
+                dialog.dismiss();
+                showFaceSelectionPreview();
+            });
+        });
+        dialog.show();
     }
 
     private void showFaceSelectionPreview() {
