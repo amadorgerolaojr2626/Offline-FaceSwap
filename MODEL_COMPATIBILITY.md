@@ -52,6 +52,15 @@ The ONNX files listed in FaceFusion's model catalogue are a distinct deployment 
 - FaceFusion's current GHOST model metadata and model pair: https://github.com/facefusion/facefusion/blob/master/facefusion/processors/modules/face_swapper/core.py
 - AI-Forever GHOST repository and Apache-2.0 license: https://github.com/ai-forever/ghost
 
+### Additional permissive model candidates to evaluate
+
+Two independently licensed candidates may close part of the missing recognition/detection stack, but neither is yet validated as compatible with the GHOST converter:
+
+- OpenCV Zoo YuNet face detector: MIT-licensed model with face boxes and five facial keypoints. Those five points are suitable in principle for ArcFace-style alignment. Confirm the exact model card/license and test keypoint ordering and coordinate transforms before use. Source: https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
+- AuraFace-v1 ONNX recognition export: Apache-2.0, 512-dimensional recognition output and ArcFace-5 aligned 112x112 RGB input. This is a stronger candidate than SFace's 128-dimensional embedding because GHOST's original identity encoder is iresnet100/512D. However, matching vector width alone does not prove embedding-space compatibility with crossface_ghost; run paired embedding/converter validation before adoption. Source: https://huggingface.co/imagent/auraface-onnx
+
+Do not bundle either model until its upstream license text, file hash, model card, preprocessing contract and output tensor are captured in the app's third-party notices and tested. This is a candidate stack, not an approved integration.
+
 ## Implementation gate
 
 Before enabling the app's Start button, the project must have:
