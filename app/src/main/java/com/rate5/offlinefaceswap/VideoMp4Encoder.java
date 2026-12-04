@@ -131,6 +131,8 @@ public final class VideoMp4Encoder implements VideoFrameSequenceProcessor.FrameS
             if (!muxerStarted || !outputFile.isFile() || outputFile.length() <= 0) {
                 throw new IOException("The encoder did not produce a valid MP4 video stream.");
             }
+            muxer.stop();
+            muxerStarted = false;
             finished = true;
             return outputFile;
         } catch (IOException error) {
