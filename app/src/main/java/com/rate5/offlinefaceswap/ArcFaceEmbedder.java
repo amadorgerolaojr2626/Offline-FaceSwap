@@ -10,7 +10,7 @@ import ai.onnxruntime.OrtSession;
 import java.io.IOException;
 import java.nio.FloatBuffer;
 import java.util.Collections;
-import java.util.List;
+import java.util.Set;
 
 /**
  * FaceFusion-compatible ArcFace w600k_r50 identity encoder.
@@ -53,7 +53,7 @@ public final class ArcFaceEmbedder {
             input[2 * plane + i] = (red - 127.5f) / 127.5f;
         }
 
-        List<String> outputNames = session.getOutputNames();
+        Set<String> outputNames = session.getOutputNames();
         if (outputNames.isEmpty()) {
             throw new IOException("ArcFace model exposes no output tensor.");
         }
@@ -61,7 +61,7 @@ public final class ArcFaceEmbedder {
         try (OnnxTensor tensor = OnnxTensor.createTensor(environment,
                 FloatBuffer.wrap(input), new long[]{1, 3, SIZE, SIZE});
              OrtSession.Result outputs = session.run(Collections.singletonMap("input", tensor))) {
-            Object raw = outputs.get(outputNames.get(0)).get().getValue();
+            Object raw = outputs.get(outputNames.iterator().next()).get().getValue();
             if (!(raw instanceof float[][])) {
                 throw new IOException("ArcFace output is not a float32 embedding.");
             }
