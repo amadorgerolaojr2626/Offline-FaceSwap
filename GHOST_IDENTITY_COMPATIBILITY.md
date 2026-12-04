@@ -56,3 +56,25 @@ Sources:
 ### Decision update
 
 The technically matching FaceFusion encoder is now identified, but it is **not yet cleared for inclusion** because of its pretrained-model license restriction. Keep AuraFace-to-GHOST marked experimental. The next path is to identify a separately licensed ArcFace-compatible encoder that can lawfully be used with the GHOST converter, or obtain explicit permission for the FaceFusion/InsightFace weights. Do not download or bundle a restricted model just because its ONNX interface matches.
+
+
+## Follow-up: original GHOST checkpoint provenance and license status (2026-12-04)
+
+The original AI-Forever GHOST inference code instantiates `iresnet100` and loads `arcface_model/backbone.pth`. Its `download_models.sh` points that checkpoint to the historical SberSwap GitHub release asset `arcface/backbone.pth`. The upstream GHOST repository's top-level source license is Apache-2.0, but the download script does not provide a separate license grant or model card for that ArcFace checkpoint. A repository-level Apache-2.0 license alone is not sufficient evidence that every separately hosted pretrained weight has the same license.
+
+The upstream release page identifies an "ArcFace models" release, and the official InsightFace model-zoo documentation states that its pretrained models are for non-commercial research purposes only. The original GHOST checkpoint's exact terms therefore remain unresolved; treat it as **not cleared for bundling or redistribution** until the weight owner provides explicit terms.
+
+This also means there are two different technical questions:
+- The original GHOST PyTorch generator expects the embedding produced by its own IResNet-100 checkpoint and the original GHOST preprocessing path.
+- FaceFusion's ONNX GHOST deployment uses its own recognizer plus the `crossface_ghost` converter. A model card describing AuraFace as 512D ArcFace-compatible / buffalo_l-compatible does not establish numerical equivalence to the historical GHOST checkpoint or prove compatibility with the converter. It must be tested.
+
+Sources:
+- GHOST inference loads `iresnet100` and `backbone.pth`: https://github.com/ai-forever/ghost/blob/main/inference.py
+- GHOST model download script points to the SberSwap ArcFace release: https://github.com/ai-forever/ghost/blob/main/download_models.sh
+- GHOST releases list a separate ArcFace models release: https://github.com/ai-forever/ghost/releases
+- InsightFace model-zoo license statement: https://github.com/deepinsight/insightface/blob/master/model_zoo/README.md
+- AuraFace GGUF model card describes its 512D ArcFace / buffalo_l compatibility: https://huggingface.co/cstr/auraface-v1-GGUF
+
+### Decision update
+
+Do not adopt the original `backbone.pth` just because the GHOST repository is Apache-2.0. Keep both the original GHOST ArcFace checkpoint and FaceFusion's InsightFace-derived checkpoint out of the APK until their specific weight permissions are confirmed. Keep AuraFace experimental until embedding compatibility is demonstrated with reference vectors and real image-swap output. No model has been approved for production integration yet.
