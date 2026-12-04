@@ -1,6 +1,6 @@
 # FaceFusion Android — Fresh Rebuild
 
-A clean Android project replacing the previous prototype. The project is designed for fully on-device processing and does not request internet access.
+A clean Android project replacing the previous prototype. Media processing is intended to run on-device. The preview branch requests internet access only for first-run model downloads; cached models are intended for later offline inference.
 
 ## Current status
 
@@ -36,9 +36,7 @@ access to download model files; downloaded files are cached in app-private
 storage for subsequent offline use.
 
 **Important limitations:** this is an integration preview, not a finished app.
-It currently exposes a still-image swap API only. Video decoding, frame-by-frame
-processing, audio preservation, export, robust background execution, device
-testing, and memory/performance tuning are not implemented or verified.
+It currently exposes a still-image swap API only. Full-frame-rate decoding, stable face tracking, audio preservation, export, robust background execution, device testing, and memory/performance tuning are not implemented or verified.
 The referenced model weights have separate licensing terms from the MIT
 source code; upstream describes them as non-commercial research models.
 Do not use them commercially or redistribute them unless the applicable
@@ -70,3 +68,17 @@ This is **not yet end-to-end video face swapping**. The app still needs:
 The frame processor currently holds the returned frame list in memory, so it
 must not be used on a full-length/high-resolution video until a streaming,
 bounded-memory decoder/encoder pipeline replaces that interface.
+
+
+### Video frame reader preview
+
+Added `engine/VideoFrameReader.java`, which uses Android's
+`MediaMetadataRetriever` to sample timestamped frames from a selected video.
+It processes one frame at a time and allows a configurable sampling interval
+and maximum frame width to reduce memory pressure on lower-end devices.
+
+This is only a **preview sampling reader**: it does not decode every original
+frame, track a face between frames, swap the face, encode MP4, or preserve audio.
+It is not yet connected to the app interface and is not a finished video
+export pipeline. A production implementation still needs a MediaCodec-based
+decoder/encoder and MediaMuxer audio/video muxing.
