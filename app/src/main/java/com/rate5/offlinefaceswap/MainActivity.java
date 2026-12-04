@@ -2,6 +2,9 @@ package com.rate5.offlinefaceswap;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -11,17 +14,41 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.face.Face;
+import com.google.mlkit.vision.face.FaceDetection;
+import com.google.mlkit.vision.face.FaceDetector;
+import com.google.mlkit.vision.face.FaceDetectorOptions;
+import com.google.android.gms.tasks.Tasks;
+
+import java.io.InputStream;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 public class MainActivity extends Activity {
     private static final int PICK_FACE = 1001;
     private static final int PICK_VIDEO = 1002;
     private TextView faceStatus;
     private TextView videoStatus;
+    private TextView resultStatus;
     private Uri faceUri;
     private Uri videoUri;
+    private ExecutorService worker;
+    private FaceDetector detector;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        worker = Executors.newSingleThreadExecutor();
+        FaceDetectorOptions options = new FaceDetectorOptions.Builder()
+                .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+                .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_NONE)
+                .setContourMode(FaceDetectorOptions.CONTOUR_MODE_NONE)
+                .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
+                .build();
+        detector = FaceDetection.getClient(options);
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(36, 48, 36, 36);
@@ -59,23 +86,79 @@ public class MainActivity extends Activity {
         root.addView(videoStatus, match());
 
         TextView note = new TextView(this);
-        note.setText("Prototype build: the AI face-swap engine is not connected yet. This version checks the app screen and media selection.");
+        note.setText("On-device face detection is connected. This milestone checks the selected photo and the video's first frame. Face swapping and video export are not connected yet.");
         note.setTextSize(13);
         note.setTextColor(0xFF6A5260);
         note.setPadding(4, 28, 4, 20);
         root.addView(note, match());
 
         Button process = new Button(this);
-        process.setText("Start face swap");
+        process.setText("Check faces");
         root.addView(process, match());
-        process.setOnClickListener(v -> {
-            if (faceUri == null || videoUri == null) {
-                Toast.makeText(this, "Select both a face photo and a video first.", Toast.LENGTH_LONG).show();
-            } else {
-                Toast.makeText(this, "Media selected. The AI processing engine is the next development step.", Toast.LENGTH_LONG).show();
+        resultStatus = status("Ready for face detection");
+        root.addView(resultStatus, match());
+        process.setOnClickListener(v -> checkSelectedMedia());
+        setContentView(root);
+    }
+
+    private void checkSelectedMedia() {
+        if (faceUri == null || videoUri == null) {
+            Toast.makeText(this, "Select both a face photo and a video first.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        resultStatus.setText("Checking faces on this device…");
+        worker.execute(() -> {
+            Bitmap source = null;
+            Bitmap frame = null;
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            try {
+                source = decodeSampledImage(faceUri, 1280);
+                retriever.setDataSource(this, videoUri);
+                frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                if (source == null) throw new IllegalStateException("Could not read the selected photo.");
+                if (frame == null) throw new IllegalStateException("Could not read a frame from this video.");
+
+                List<Face> sourceFaces = Tasks.await(detector.process(InputImage.fromBitmap(source, 0)));
+                List<Face> targetFaces = Tasks.await(detector.process(InputImage.fromBitmap(frame, 0)));
+                final String message;
+                if (sourceFaces.isEmpty()) {
+                    message = "No face detected in the source photo. Try a clear, front-facing photo.";
+                } else if (targetFaces.isEmpty()) {
+                    message = "No face detected in the video's first frame. Try a video with a visible face near the beginning.";
+                } else {
+                    message = "Detection successful: " + sourceFaces.size() + " face(s) in the photo; "
+                            + targetFaces.size() + " face(s) in the first video frame. Swapping is not implemented yet.";
+                }
+                runOnUiThread(() -> resultStatus.setText(message));
+            } catch (Exception e) {
+                String detail = e.getCause() != null && e.getCause().getMessage() != null
+                        ? e.getCause().getMessage() : e.getMessage();
+                String message = "Face check failed: " + (detail == null ? "unsupported or unreadable media" : detail);
+                runOnUiThread(() -> resultStatus.setText(message));
+            } finally {
+                if (source != null) source.recycle();
+                if (frame != null) frame.recycle();
+                retriever.release();
             }
         });
-        setContentView(root);
+    }
+
+    private Bitmap decodeSampledImage(Uri uri, int maxDimension) throws Exception {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) return null;
+            BitmapFactory.decodeStream(input, null, bounds);
+        }
+        int sample = 1;
+        while (bounds.outWidth / sample > maxDimension || bounds.outHeight / sample > maxDimension) {
+            sample *= 2;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            return input == null ? null : BitmapFactory.decodeStream(input, null, options);
+        }
     }
 
     private void pick(int requestCode, String mimeType) {
@@ -114,5 +197,12 @@ public class MainActivity extends Activity {
 
     private LinearLayout.LayoutParams match() {
         return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (worker != null) worker.shutdownNow();
+        if (detector != null) detector.close();
+        super.onDestroy();
     }
 }
