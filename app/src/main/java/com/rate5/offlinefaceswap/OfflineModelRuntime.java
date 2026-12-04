@@ -38,7 +38,19 @@ public final class OfflineModelRuntime {
     }
 
     /**
+     * Opens a CPU-capable ONNX session after checking the model's pinned SHA-256.
+     * The expected digest must come from a reviewed model manifest, never user input.
+     * The caller owns the returned session and must close it when finished.
+     */
+    public static OrtSession openVerifiedCpuSession(File modelFile, String expectedSha256)
+            throws OrtException, IOException {
+        ModelFileVerifier.verifySha256(modelFile, expectedSha256);
+        return openCpuSession(modelFile);
+    }
+
+    /**
      * Opens a CPU-capable ONNX session from an app-private model file.
+     * Prefer openVerifiedCpuSession for downloaded model assets.
      * The caller owns the returned session and must close it when finished.
      */
     public static OrtSession openCpuSession(File modelFile) throws OrtException, IOException {
