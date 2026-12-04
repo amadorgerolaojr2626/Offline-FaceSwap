@@ -12,24 +12,17 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 
 /**
- * Copies an already-encoded video track and the original video's audio track
- * into a new MP4 without re-encoding either track.
- *
- * The video input must be a seekable MP4 containing one encoded video track.
- * The original input must contain a compatible audio track (if present).
- * This helper does not encode frames, resample audio, or guarantee that every
- * codec/container combination is supported by the device.
+ * Muxes an already-encoded video track with the original audio track.
+ * Samples are written in presentation-time order across both tracks.
  */
 public final class Mp4AudioMuxer {
-    private static final int BUFFER_SIZE = 2 * 1024 * 1024;
+    private static final int BUFFER_SIZE = 8 * 1024 * 1024;
 
     private Mp4AudioMuxer() { }
 
     public static File mux(Context context, Uri encodedVideoUri,
-                           Uri originalVideoUri, File outputFile)
-            throws IOException {
-        if (context == null || encodedVideoUri == null
-                || originalVideoUri == null || outputFile == null) {
+                           Uri originalVideoUri, File outputFile) throws IOException {
+        if (context == null || encodedVideoUri == null || originalVideoUri == null || outputFile == null) {
             throw new IllegalArgumentException("Context, input URIs and output file are required");
         }
 
@@ -37,18 +30,18 @@ public final class Mp4AudioMuxer {
         MediaExtractor audioExtractor = new MediaExtractor();
         MediaMuxer muxer = null;
         boolean muxerStarted = false;
+        boolean completed = false;
         try {
             videoExtractor.setDataSource(context, encodedVideoUri, null);
             audioExtractor.setDataSource(context, originalVideoUri, null);
 
-            int sourceVideoTrack = findTrack(videoExtractor, "video/");
-            if (sourceVideoTrack < 0) throw new IOException("Encoded input has no video track");
-            int sourceAudioTrack = findTrack(audioExtractor, "audio/");
-            if (sourceAudioTrack < 0) throw new IOException("Original input has no audio track");
+            int videoSourceTrack = findTrack(videoExtractor, "video/");
+            int audioSourceTrack = findTrack(audioExtractor, "audio/");
+            if (videoSourceTrack < 0) throw new IOException("Encoded input has no video track");
+            if (audioSourceTrack < 0) throw new IOException("Original input has no audio track");
 
-            MediaFormat videoFormat = videoExtractor.getTrackFormat(sourceVideoTrack);
-            MediaFormat audioFormat = audioExtractor.getTrackFormat(sourceAudioTrack);
-
+            MediaFormat videoFormat = videoExtractor.getTrackFormat(videoSourceTrack);
+            MediaFormat audioFormat = audioExtractor.getTrackFormat(audioSourceTrack);
             File parent = outputFile.getParentFile();
             if (parent != null && !parent.exists() && !parent.mkdirs()) {
                 throw new IOException("Unable to create output directory");
@@ -57,22 +50,44 @@ public final class Mp4AudioMuxer {
                 throw new IOException("Unable to replace existing output file");
             }
 
-            muxer = new MediaMuxer(outputFile.getAbsolutePath(),
-                    MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            muxer = new MediaMuxer(outputFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
             int outputVideoTrack = muxer.addTrack(videoFormat);
             int outputAudioTrack = muxer.addTrack(audioFormat);
+            videoExtractor.selectTrack(videoSourceTrack);
+            audioExtractor.selectTrack(audioSourceTrack);
             muxer.start();
             muxerStarted = true;
 
-            copyTrack(videoExtractor, muxer, sourceVideoTrack, outputVideoTrack);
-            copyTrack(audioExtractor, muxer, sourceAudioTrack, outputAudioTrack);
+            ByteBuffer videoBuffer = ByteBuffer.allocate(BUFFER_SIZE);
+            ByteBuffer audioBuffer = ByteBuffer.allocate(BUFFER_SIZE);
+            MediaCodec.BufferInfo videoInfo = new MediaCodec.BufferInfo();
+            MediaCodec.BufferInfo audioInfo = new MediaCodec.BufferInfo();
+            boolean videoDone = false;
+            boolean audioDone = false;
+
+            while (!videoDone || !audioDone) {
+                long videoTime = videoDone ? Long.MAX_VALUE : videoExtractor.getSampleTime();
+                long audioTime = audioDone ? Long.MAX_VALUE : audioExtractor.getSampleTime();
+
+                if (videoTime < 0) videoDone = true;
+                if (audioTime < 0) audioDone = true;
+                if (videoDone && audioDone) break;
+
+                if (!videoDone && (audioDone || videoTime <= audioTime)) {
+                    writeNext(videoExtractor, muxer, outputVideoTrack, videoBuffer, videoInfo);
+                    videoDone = !videoExtractor.advance();
+                } else {
+                    writeNext(audioExtractor, muxer, outputAudioTrack, audioBuffer, audioInfo);
+                    audioDone = !audioExtractor.advance();
+                }
+            }
+
+            muxer.stop();
+            muxerStarted = false;
+            completed = true;
             return outputFile;
         } catch (RuntimeException error) {
-            if (outputFile.exists()) outputFile.delete();
             throw new IOException("Unable to combine video and original audio", error);
-        } catch (IOException error) {
-            if (outputFile.exists()) outputFile.delete();
-            throw error;
         } finally {
             videoExtractor.release();
             audioExtractor.release();
@@ -82,36 +97,28 @@ public final class Mp4AudioMuxer {
                 }
                 muxer.release();
             }
+            if (!completed && outputFile.exists()) outputFile.delete();
         }
     }
 
-    private static int findTrack(MediaExtractor extractor, String mimePrefix) {
+    private static int findTrack(MediaExtractor extractor, String prefix) {
         for (int i = 0; i < extractor.getTrackCount(); i++) {
-            MediaFormat format = extractor.getTrackFormat(i);
-            String mime = format.getString(MediaFormat.KEY_MIME);
-            if (mime != null && mime.startsWith(mimePrefix)) return i;
+            String mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME);
+            if (mime != null && mime.startsWith(prefix)) return i;
         }
         return -1;
     }
 
-    private static void copyTrack(MediaExtractor extractor, MediaMuxer muxer,
-                                  int sourceTrack, int outputTrack) throws IOException {
-        extractor.selectTrack(sourceTrack);
-        ByteBuffer buffer = ByteBuffer.allocate(BUFFER_SIZE);
-        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-        while (true) {
-            buffer.clear();
-            int size = extractor.readSampleData(buffer, 0);
-            if (size < 0) break;
-            if (size > buffer.capacity()) {
-                throw new IOException("Encoded sample exceeds muxer buffer capacity");
-            }
-            info.offset = 0;
-            info.size = size;
-            info.presentationTimeUs = extractor.getSampleTime();
-            info.flags = extractor.getSampleFlags();
-            muxer.writeSampleData(outputTrack, buffer, info);
-            if (!extractor.advance()) break;
+    private static void writeNext(MediaExtractor extractor, MediaMuxer muxer,
+                                  int outputTrack, ByteBuffer buffer,
+                                  MediaCodec.BufferInfo info) throws IOException {
+        buffer.clear();
+        int size = extractor.readSampleData(buffer, 0);
+        if (size < 0) throw new IOException("Unexpected end of encoded media track");
+        if (size > buffer.capacity()) {
+            throw new IOException("Encoded sample exceeds muxer buffer capacity");
         }
+        info.set(0, size, extractor.getSampleTime(), extractor.getSampleFlags());
+        muxer.writeSampleData(outputTrack, buffer, info);
     }
 }
