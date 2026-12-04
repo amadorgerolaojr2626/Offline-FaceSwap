@@ -13,7 +13,7 @@ This is an in-progress app, not yet a completed face-swap engine. It currently p
 
 Face detection, tracking, alignment, actual swap-model inference, compositing, background video processing, and MP4 export are not yet integrated. No licensed model weights are bundled yet. The app intentionally does not pretend that selecting media or opening an inference session has performed a face swap.
 
-See [ENGINE_INTEGRATION.md](ENGINE_INTEGRATION.md) for the implementation milestones, MediaTek-first backend plan, and model/code licensing review.
+See [ENGINE_INTEGRATION.md](ENGINE_INTEGRATION.md) for the implementation milestones and MediaTek-first backend plan. See [MODEL_COMPATIBILITY.md](MODEL_COMPATIBILITY.md) for the current GHOST ONNX candidate review and remaining model-license checks.
 
 ## Safety
 
