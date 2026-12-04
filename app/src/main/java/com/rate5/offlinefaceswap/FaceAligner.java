@@ -9,13 +9,12 @@ import android.graphics.Paint;
 import java.io.IOException;
 
 /**
- * Aligns a detected face to the 112x112 ArcFace five-point template.
- *
- * Landmark order must be: left eye, right eye, nose tip, left mouth corner,
- * right mouth corner. Coordinates are in the source bitmap's pixel space.
+ * Five-point similarity alignment for AuraFace (112) and GHOST (256).
+ * Landmark order: left eye, right eye, nose, left mouth, right mouth.
  */
 public final class FaceAligner {
     public static final int OUTPUT_SIZE = 112;
+    public static final int GHOST_SIZE = 256;
 
     private static final float[][] TEMPLATE = {
             {38.2946f, 51.6963f},
@@ -27,13 +26,18 @@ public final class FaceAligner {
 
     private FaceAligner() { }
 
-    /**
-     * Returns a new 112x112 aligned bitmap. The caller owns and must recycle it.
-     * The input bitmap is not modified or recycled.
-     */
     public static Bitmap align(Bitmap source, float[][] landmarks) throws IOException {
+        return align(source, landmarks, OUTPUT_SIZE);
+    }
+
+    /** Returns a caller-owned aligned bitmap at the requested square size. */
+    public static Bitmap align(Bitmap source, float[][] landmarks, int outputSize)
+            throws IOException {
         if (source == null || source.isRecycled()) {
             throw new IOException("The source frame is unavailable.");
+        }
+        if (outputSize != OUTPUT_SIZE && outputSize != GHOST_SIZE) {
+            throw new IOException("Unsupported face-alignment output size.");
         }
         if (landmarks == null || landmarks.length != 5) {
             throw new IOException("Exactly five facial landmarks are required.");
@@ -45,8 +49,8 @@ public final class FaceAligner {
             }
         }
 
-        Matrix transform = estimateSimilarityTransform(landmarks);
-        Bitmap aligned = Bitmap.createBitmap(OUTPUT_SIZE, OUTPUT_SIZE, Bitmap.Config.ARGB_8888);
+        Matrix transform = estimateSimilarityTransform(landmarks, outputSize / 112.0f);
+        Bitmap aligned = Bitmap.createBitmap(outputSize, outputSize, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(aligned);
         canvas.drawColor(Color.BLACK);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -54,14 +58,15 @@ public final class FaceAligner {
         return aligned;
     }
 
-    private static Matrix estimateSimilarityTransform(float[][] sourcePoints) throws IOException {
+    private static Matrix estimateSimilarityTransform(float[][] sourcePoints, float scale)
+            throws IOException {
         double sourceMeanX = 0, sourceMeanY = 0;
         double targetMeanX = 0, targetMeanY = 0;
         for (int i = 0; i < 5; i++) {
             sourceMeanX += sourcePoints[i][0];
             sourceMeanY += sourcePoints[i][1];
-            targetMeanX += TEMPLATE[i][0];
-            targetMeanY += TEMPLATE[i][1];
+            targetMeanX += TEMPLATE[i][0] * scale;
+            targetMeanY += TEMPLATE[i][1] * scale;
         }
         sourceMeanX /= 5.0;
         sourceMeanY /= 5.0;
@@ -74,8 +79,8 @@ public final class FaceAligner {
         for (int i = 0; i < 5; i++) {
             double x = sourcePoints[i][0] - sourceMeanX;
             double y = sourcePoints[i][1] - sourceMeanY;
-            double u = TEMPLATE[i][0] - targetMeanX;
-            double v = TEMPLATE[i][1] - targetMeanY;
+            double u = TEMPLATE[i][0] * scale - targetMeanX;
+            double v = TEMPLATE[i][1] * scale - targetMeanY;
             dot += x * u + y * v;
             cross += x * v - y * u;
             norm += x * x + y * y;
