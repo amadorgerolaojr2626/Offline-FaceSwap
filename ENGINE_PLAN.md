@@ -2,7 +2,9 @@
 
 ## Current status
 
-The Android app is still a UI prototype. It can select a source photo and target video, but it does not perform face swapping yet. Do not publish or install a build as a finished face-swap app until the on-device model pipeline is implemented and tested.
+The branch now contains a ReSwapper-compatible ONNX pipeline, ML Kit face detection with five-point landmarks and contours, target-face selection, frame processing, MP4 encoding/audio copying, and a foreground processing service. The app requires manual import of the matching model files.
+
+A per-export authorization/safe-use confirmation has been added. It is a user attestation, not an automated consent detector. The branch has passed a GitHub debug build, but actual inference quality, memory use, export reliability, and playback still require testing on the target phone. Do not describe the app as verified until those device tests pass.
 
 ## Product requirements
 
