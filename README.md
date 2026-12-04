@@ -12,6 +12,8 @@ This commit is a fresh app foundation, not a completed face-swap engine. It prov
 
 Face detection, tracking, alignment, model inference, background processing, and MP4 export are not yet integrated. The app intentionally does not pretend that selecting media has performed a face swap.
 
+See [ENGINE_INTEGRATION.md](ENGINE_INTEGRATION.md) for the implementation milestones, MediaTek-first backend plan, and model/code licensing review.
+
 ## Safety
 
 Use only media you own or have permission to edit. Do not create or distribute intimate imagery of anyone without their explicit consent, and never use this app to create sexual imagery involving minors. Any future processing integration must retain effective protections against non-consensual intimate imagery and sexual content involving minors.
@@ -22,4 +24,4 @@ Push to main or run the Build Android APK workflow manually in GitHub Actions. D
 
 ## Device compatibility
 
-The app foundation targets Android 8.0 (API 26) and later. Actual inference performance and supported model backends will depend on the device and the engine added in a later milestone.
+The app foundation targets Android 8.0 (API 26) and later. The first target is ARM64 MediaTek CPU compatibility. Qualcomm-only acceleration will not be assumed. Actual inference performance will be measured only after a real model pipeline is integrated.
