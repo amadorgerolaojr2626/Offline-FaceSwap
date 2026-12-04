@@ -64,8 +64,8 @@ public final class Mp4AudioMuxer {
             muxer.start();
             muxerStarted = true;
 
-            copyTrack(videoExtractor, muxer, outputVideoTrack);
-            copyTrack(audioExtractor, muxer, outputAudioTrack);
+            copyTrack(videoExtractor, muxer, sourceVideoTrack, outputVideoTrack);
+            copyTrack(audioExtractor, muxer, sourceAudioTrack, outputAudioTrack);
             return outputFile;
         } catch (RuntimeException error) {
             if (outputFile.exists()) outputFile.delete();
@@ -95,8 +95,8 @@ public final class Mp4AudioMuxer {
     }
 
     private static void copyTrack(MediaExtractor extractor, MediaMuxer muxer,
-                                  int outputTrack) throws IOException {
-        extractor.selectTrack(findSelectedTrack(extractor));
+                                  int sourceTrack, int outputTrack) throws IOException {
+        extractor.selectTrack(sourceTrack);
         ByteBuffer buffer = ByteBuffer.allocate(BUFFER_SIZE);
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         while (true) {
@@ -113,19 +113,5 @@ public final class Mp4AudioMuxer {
             muxer.writeSampleData(outputTrack, buffer, info);
             if (!extractor.advance()) break;
         }
-    }
-
-    // MediaExtractor exposes selected tracks, not their index. The caller's
-    // extractor has exactly one intended track selected before copying.
-    private static int findSelectedTrack(MediaExtractor extractor) {
-        for (int i = 0; i < extractor.getTrackCount(); i++) {
-            try {
-                extractor.selectTrack(i);
-                extractor.unselectTrack(i);
-            } catch (IllegalStateException ignored) { }
-        }
-        // Track selection is performed by selecting the first matching MIME.
-        // This helper is replaced by the explicit index in copyTrack overload.
-        return 0;
     }
 }
