@@ -21,14 +21,17 @@ public class ImageUtils {
         {70.7299f, 92.2041f}   // right mouth
     };
     
-    // Standard 128x128 reference landmarks for inswapper
-    // Python: ratio = 128/128 = 1.0, diff_x = 8.0 → arcface_dst unchanged, X += 8.0
+    // InsightFace 128x128 norm_crop reference landmarks.
+    // The 112x112 ArcFace template is scaled by 128/112, then shifted
+    // horizontally by 8 * (128/112), matching InsightFace norm_crop.
+    private static final float SCALE_128 = 128.0f / 112.0f;
+    private static final float OFFSET_X_128 = 8.0f * SCALE_128;
     private static final float[][] FFHQ_SRC_128 = {
-        {38.2946f + 8.0f, 51.6963f},  // left eye
-        {73.5318f + 8.0f, 51.5014f},  // right eye
-        {56.0252f + 8.0f, 71.7366f},  // nose
-        {41.5493f + 8.0f, 92.3655f},  // left mouth
-        {70.7299f + 8.0f, 92.2041f}   // right mouth
+        {38.2946f * SCALE_128 + OFFSET_X_128, 51.6963f * SCALE_128},  // left eye
+        {73.5318f * SCALE_128 + OFFSET_X_128, 51.5014f * SCALE_128},  // right eye
+        {56.0252f * SCALE_128 + OFFSET_X_128, 71.7366f * SCALE_128},  // nose
+        {41.5493f * SCALE_128 + OFFSET_X_128, 92.3655f * SCALE_128},  // left mouth
+        {70.7299f * SCALE_128 + OFFSET_X_128, 92.2041f * SCALE_128}   // right mouth
     };
 
     /**
