@@ -125,10 +125,10 @@ public final class VideoFrameSequenceProcessor {
         int width = source.getWidth();
         int height = source.getHeight();
         int longest = Math.max(width, height);
-        if (longest <= maxEdge) return source;
-        float scale = maxEdge / (float) longest;
-        int targetWidth = Math.max(1, Math.round(width * scale));
-        int targetHeight = Math.max(1, Math.round(height * scale));
+        float scale = Math.min(1.0f, maxEdge / (float) longest);
+        int targetWidth = Math.max(2, Math.round(width * scale) & ~1);
+        int targetHeight = Math.max(2, Math.round(height * scale) & ~1);
+        if (targetWidth == width && targetHeight == height) return source;
         Bitmap scaled = Bitmap.createScaledBitmap(source, targetWidth, targetHeight, true);
         if (scaled == null) throw new IOException("Could not resize decoded video frame.");
         return scaled;
