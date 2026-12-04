@@ -209,6 +209,45 @@ public class FaceFusionProcessor {
     }
 
     /**
+     * Prepare a source identity embedding once for repeated video-frame swaps.
+     * The caller can reuse the returned 512-value vector for every frame.
+     */
+    public float[] prepareSourceEmbedding(Bitmap sourceImage) throws Exception {
+        List<FaceDetector.Face> sourceFaces = faceDetector.detectFaces(sourceImage);
+        if (sourceFaces.isEmpty()) {
+            throw new Exception("No face detected in source image. Please use a clear face photo.");
+        }
+        Bitmap aligned = ImageUtils.alignFace(sourceImage, sourceFaces.get(0).landmarks, 112);
+        try {
+            return faceEmbedder.getEmbedding(aligned);
+        } finally {
+            aligned.recycle();
+        }
+    }
+
+    /**
+     * Swap a target frame using a previously prepared source identity embedding.
+     */
+    public Bitmap processFaceFusionWithEmbedding(Bitmap targetImage, float[] sourceEmbedding) throws Exception {
+        if (sourceEmbedding == null || sourceEmbedding.length != 512) {
+            throw new IllegalArgumentException("A valid 512-value source embedding is required");
+        }
+        List<FaceDetector.Face> targetFaces = faceDetector.detectFaces(targetImage);
+        if (targetFaces.isEmpty()) throw new Exception("No face detected in this video frame.");
+
+        FaceDetector.Face targetFace = targetFaces.get(0);
+        Bitmap alignedTarget = ImageUtils.alignFace(targetImage, targetFace.landmarks, 128);
+        Bitmap swapped = null;
+        try {
+            swapped = faceSwapper.swapFace(alignedTarget, sourceEmbedding, targetImage);
+            return ImageUtils.blendFaces(targetImage, swapped, targetFace.landmarks, 128);
+        } finally {
+            alignedTarget.recycle();
+            if (swapped != null && !swapped.isRecycled()) swapped.recycle();
+        }
+    }
+
+    /**
      * Detect faces in target image
      */
     public List<FaceDetector.Face> detectTargetFaces(Bitmap targetImage) throws Exception {
