@@ -32,6 +32,11 @@ public final class VideoProcessingService extends Service {
             stopSelf(startId);
             return START_NOT_STICKY;
         }
+        if (!intent.getBooleanExtra("authorized_use", false)) {
+            saveProgress("Blocked: confirm authorized and safe use before exporting.", 0, "failed");
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         Uri face = Uri.parse(intent.getStringExtra("face"));
         Uri video = Uri.parse(intent.getStringExtra("video"));
         String destinationPath = intent.getStringExtra("destination_file");
