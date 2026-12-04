@@ -97,3 +97,19 @@ Before enabling the app's Start button, the project must have:
 5. A short-video test with bounded frame memory, audio preservation and a playable MP4 output.
 
 Until those gates pass, the app must continue to identify itself as a foundation build and must not claim face swapping works.
+
+
+## Automated ONNX asset validation result (2026-12-04)
+
+The repository's validation workflow completed successfully on commit `a7e0788884641f182a6a58617ae1532ebe559d5c` (run 47282913288). All four files passed their pinned SHA-256 checks and ONNX graph checker.
+
+| Model | Inputs | Outputs |
+|---|---|---|
+| YuNet | `input`: float32 [1,3,640,640] | `cls_8/16/32`: [1,6400/1600/400,1]; `obj_8/16/32`: same; `bbox_8/16/32`: [1,6400/1600/400,4]; `kps_8/16/32`: [1,6400/1600/400,10] |
+| AuraFace | `data`: float32 [N,3,112,112] | `1333`: float32 [1,512] |
+| GHOST | `target`: float32 [1,3,256,256]; `source`: float32 [1,512] | `0`: float32 [1,3,256,256], plus intermediate feature maps |
+| GHOST converter | `input`: float32 [1,512] | `output`: float32 [1,512] |
+
+This validates file integrity and graph structure only. It does not validate color order, normalization, YuNet decoding, AuraFace-to-GHOST embedding compatibility, Android ARM64 execution, or output quality. The next gate is a numerical and visual single-image test using exact preprocessing, followed by mobile CPU profiling. GHOST (about 515 MB) plus AuraFace (about 261 MB) also make storage and peak memory a major device constraint.
+
+Validation run: https://github.com/amadorgerolaojr2626/Offline-FaceSwap/actions/runs/47282913288
