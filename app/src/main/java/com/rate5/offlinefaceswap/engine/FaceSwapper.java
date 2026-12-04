@@ -234,34 +234,32 @@ public class FaceSwapper {
      * Matches Python: latent = np.dot(latent, self.emap); latent /= np.linalg.norm(latent)
      */
     private float[] applyEmapTransformation(float[] embedding) {
-        if (emap == null || emap.length != embedding.length) {
-            Log.w(TAG, "Emap not properly initialized, using original embedding");
-            return embedding;
+        if (embedding == null || embedding.length != 512 ||
+                emap == null || emap.length != 512) {
+            throw new IllegalStateException("Invalid INSwapper embedding or EMAP dimensions; expected 512 values");
         }
-        
-        // Matrix multiplication: result = embedding * emap
-        float[] result = new float[embedding.length];
-        for (int i = 0; i < embedding.length; i++) {
+
+        // Matrix multiplication: result = embedding * emap.
+        float[] result = new float[512];
+        for (int i = 0; i < 512; i++) {
             float sum = 0.0f;
-            for (int j = 0; j < embedding.length; j++) {
+            for (int j = 0; j < 512; j++) {
                 sum += embedding[j] * emap[j][i];
+            }
+            if (Float.isNaN(sum) || Float.isInfinite(sum)) {
+                throw new IllegalStateException("INSwapper embedding transform produced an invalid value");
             }
             result[i] = sum;
         }
-        
-        // L2 normalize the result
-        float norm = 0.0f;
-        for (float value : result) {
-            norm += value * value;
+
+        // L2-normalize the transformed identity vector.
+        double normSquared = 0.0;
+        for (float value : result) normSquared += (double) value * value;
+        double norm = Math.sqrt(normSquared);
+        if (!(norm > 1.0e-12) || Double.isInfinite(norm) || Double.isNaN(norm)) {
+            throw new IllegalStateException("INSwapper embedding has zero or invalid magnitude");
         }
-        norm = (float) Math.sqrt(norm);
-        
-        if (norm > 0) {
-            for (int i = 0; i < result.length; i++) {
-                result[i] /= norm;
-            }
-        }
-        
+        for (int i = 0; i < result.length; i++) result[i] /= (float) norm;
         return result;
     }
 
