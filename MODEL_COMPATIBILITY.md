@@ -131,3 +131,10 @@ The following Java components have now been added to the repository:
 The Android build for the GHOST inference wrapper passed on run 47283689830. Builds for the new compositing and target-frame classes are being checked in runs 47283934119, 47283947010 and 47283961459.
 
 **These classes are integration code, not a verified working swap.** The app has not yet run the models on an Android device, AuraFace-to-GHOST compatibility remains unproven, and the single-frame output has not been visually evaluated. No video encoder, audio remux, model installer, or complete UI execution flow has been delivered. Keep the Start button disabled until the implementation gate above passes.
+
+
+### Bounded-memory video frame loop (2026-12-04)
+
+Added `VideoFrameSequenceProcessor.java`. It opens the selected video through `VideoFrameReader`, processes one frame at a time through `TargetFrameProcessor`, uses a fixed presentation timestamp schedule (default 24 fps), downsizes large frames to a 1280-pixel maximum edge, recycles each decoded/processed bitmap after the synchronous sink callback, reports progress, and supports cancellation. Input duration is capped at 30 minutes.
+
+This is a frame-processing producer only. It does not yet provide a MediaCodec MP4 encoder, audio-track remuxing, output file creation, or playback validation. A future encoder sink must synchronously consume/copy each bitmap before callback return. Do not advertise video export as available until MP4 encoding, audio preservation and end-to-end playback have passed.
