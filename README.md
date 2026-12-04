@@ -47,3 +47,6 @@ model license expressly permits it.
 Use only images of people who have explicitly agreed to this use. The app must
 retain safeguards against non-consensual intimate imagery and sexual content
 involving minors.
+
+
+Build validation: this branch is configured to run the Android debug build on pushes to the preview branch.
