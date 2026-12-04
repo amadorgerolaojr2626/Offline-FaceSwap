@@ -156,3 +156,10 @@ Important limitations:
 - No claim of successful face swapping or finished video export is warranted until a real source-photo + target-video run produces a playable final MP4 with expected audio.
 
 Keep the Start button disabled. Build success alone does not satisfy the still-image inference, visual quality, audio sync or end-to-end export gates.
+
+
+### Connected export coordinator (2026-12-04, experimental)
+
+Added `VideoExportPipeline.java` to coordinate the existing frame processor, H.264 encoder and AAC audio remuxer. It creates a temporary video-only MP4, finalizes that MP4 before the remux stage reads it, then writes the final output file. Frames without a detected face are passed through unchanged so ordinary no-face frames do not abort the entire export. Output dimensions are rounded down to even values for H.264 compatibility.
+
+This is code integration only. The Android build for the coordinator has not yet been confirmed, and no device-level test has been run. Codec-specific YUV input handling, AAC timestamp sync, orientation behavior, memory pressure and actual playback remain unverified. The app UI is not yet wired to call the coordinator. Keep the Start action disabled until model inference and the complete export path pass on-device tests.
