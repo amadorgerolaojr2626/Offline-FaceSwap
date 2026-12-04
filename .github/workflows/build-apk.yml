@@ -3,7 +3,7 @@ name: Build Offline FaceSwap APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, facefusion-android-integration ]
 
 jobs:
   build:
