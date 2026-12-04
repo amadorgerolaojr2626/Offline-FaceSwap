@@ -138,3 +138,21 @@ The Android build for the GHOST inference wrapper passed on run 47283689830. Bui
 Added `VideoFrameSequenceProcessor.java`. It opens the selected video through `VideoFrameReader`, processes one frame at a time through `TargetFrameProcessor`, uses a fixed presentation timestamp schedule (default 24 fps), downsizes large frames to a 1280-pixel maximum edge, recycles each decoded/processed bitmap after the synchronous sink callback, reports progress, and supports cancellation. Input duration is capped at 30 minutes.
 
 This is a frame-processing producer only. It does not yet provide a MediaCodec MP4 encoder, audio-track remuxing, output file creation, or playback validation. A future encoder sink must synchronously consume/copy each bitmap before callback return. Do not advertise video export as available until MP4 encoding, audio preservation and end-to-end playback have passed.
+
+
+### MP4 export stages (2026-12-04, experimental)
+
+Added two more Java components:
+
+- `VideoMp4Encoder.java`: MediaCodec AVC/H.264 encoder sink intended to accept processed frames and write a temporary video-only MP4.
+- `Mp4AudioRemuxer.java`: MediaExtractor/MediaMuxer stage intended to copy the original AAC audio samples into a final MP4 alongside the processed video, without re-encoding audio.
+
+Important limitations:
+- These components have not yet been confirmed by an Android build or run on a physical device.
+- Audio remux currently accepts AAC audio only. It fails explicitly for other audio codecs rather than silently dropping or transcoding them.
+- The video encoder's flexible-YUV input handling, frame timestamps, codec behavior and final MP4 playback must be tested on the target MediaTek Android device.
+- The audio remuxer must be tested with videos containing AAC audio, no audio, variable frame rates, rotation metadata and differing audio/video durations.
+- These classes are not yet connected to the app's UI or a complete background processing job.
+- No claim of successful face swapping or finished video export is warranted until a real source-photo + target-video run produces a playable final MP4 with expected audio.
+
+Keep the Start button disabled. Build success alone does not satisfy the still-image inference, visual quality, audio sync or end-to-end export gates.
