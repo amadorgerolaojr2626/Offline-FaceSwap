@@ -93,3 +93,19 @@ tracks. This is only the final muxing helper: the app still lacks the
 frame-accurate MediaCodec decoder, video encoder, timestamp synchronization,
 orientation handling, and end-to-end UI/background job integration. It has
 not yet been validated on physical devices or with varied source codecs.
+
+
+### Video face-swap frame processor preview
+
+Added `engine/VideoFaceSwapProcessor.java`, which connects the initialized
+on-device still-image swap engine to the sampled video frames from
+`VideoFrameReader`. It accepts a source-face bitmap, passes each sampled
+frame through the local swap engine, exposes processed-frame and progress
+callbacks, and supports cancellation.
+
+This is not yet an end-to-end video export feature. It still samples frames
+rather than processing the source video's complete frame stream; there is no
+MediaCodec video encoder, no audio/video timestamp synchronization, and no
+app UI/background worker integration. Output callbacks must consume or copy
+each bitmap immediately. The MP4 muxer helper is separate and expects an
+already-encoded video file.
