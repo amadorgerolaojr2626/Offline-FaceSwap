@@ -96,52 +96,47 @@ public class FaceSwapper {
      * The EMAP is a learned 512x512 transformation matrix that is CRITICAL for proper face swapping.
      * It must be extracted from the ONNX model using the extract_emap.py script and placed in assets/
      */
-    private void extractEmap(File modelFile) {
-        try {
-            // Try to load pre-extracted EMAP from assets
-            Log.d(TAG, "Loading EMAP from assets...");
-            emap = loadEmapFromAssets();
-            
-            if (emap != null) {
-                Log.d(TAG, "✅ EMAP loaded successfully from assets: " + emap.length + "x" + emap[0].length);
-                
-                // Verify it's not an identity matrix
-                boolean isIdentity = true;
-                for (int i = 0; i < Math.min(10, emap.length) && isIdentity; i++) {
-                    for (int j = 0; j < Math.min(10, emap[0].length) && isIdentity; j++) {
-                        float expected = (i == j) ? 1.0f : 0.0f;
-                        if (Math.abs(emap[i][j] - expected) > 0.01f) {
-                            isIdentity = false;
-                        }
+    private void extractEmap(File modelFile) throws Exception {
+        Log.d(TAG, "Loading required INSwapper EMAP matrix...");
+        File emapFile = new ModelDownloader(context).getEmapFile();
+        try (InputStream input = new java.io.BufferedInputStream(new java.io.FileInputStream(emapFile))) {
+            byte[] header = new byte[8];
+            int headerRead = 0;
+            while (headerRead < header.length) {
+                int count = input.read(header, headerRead, header.length - headerRead);
+                if (count < 0) throw new IOException("EMAP header is incomplete");
+                headerRead += count;
+            }
+            ByteBuffer headerBuffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
+            int rows = headerBuffer.getInt();
+            int cols = headerBuffer.getInt();
+            if (rows != 512 || cols != 512 || emapFile.length() != 1048584L) {
+                throw new IOException("Invalid EMAP file: expected 512x512 float32 matrix");
+            }
+            emap = new float[rows][cols];
+            byte[] rowBytes = new byte[cols * 4];
+            ByteBuffer rowBuffer = ByteBuffer.wrap(rowBytes).order(ByteOrder.LITTLE_ENDIAN);
+            for (int row = 0; row < rows; row++) {
+                int offset = 0;
+                while (offset < rowBytes.length) {
+                    int count = input.read(rowBytes, offset, rowBytes.length - offset);
+                    if (count < 0) throw new IOException("EMAP data is truncated");
+                    offset += count;
+                }
+                rowBuffer.position(0);
+                for (int col = 0; col < cols; col++) {
+                    float value = rowBuffer.getFloat();
+                    if (Float.isNaN(value) || Float.isInfinite(value)) {
+                        throw new IOException("EMAP contains invalid numeric values");
                     }
+                    emap[row][col] = value;
                 }
-                
-                if (isIdentity) {
-                    Log.w(TAG, "⚠️  WARNING: EMAP appears to be identity matrix - this will reduce quality!");
-                } else {
-                    Log.d(TAG, "✅ EMAP is a proper learned transformation matrix");
-                }
-                return;
             }
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to load EMAP from assets", e);
+            if (input.read() != -1) throw new IOException("EMAP file contains unexpected trailing data");
         }
-        
-        // Fallback: Use identity matrix (WILL REDUCE QUALITY!)
-        Log.w(TAG, "⚠️  CRITICAL: Using identity matrix for EMAP - quality will be reduced!");
-        Log.w(TAG, "To fix: Run extract_emap.py and copy emap.bin to app/src/main/assets/");
-        
-        int emapSize = 512;
-        emap = new float[emapSize][emapSize];
-        
-        // Initialize as identity matrix
-        for (int i = 0; i < emapSize; i++) {
-            for (int j = 0; j < emapSize; j++) {
-                emap[i][j] = (i == j) ? 1.0f : 0.0f;
-            }
-        }
+        Log.i(TAG, "Loaded validated INSwapper EMAP matrix: 512x512");
     }
-    
+
     /**
      * Load EMAP from assets/emap.bin
      * File format: 8 bytes header (2 ints: rows, cols) + float32 matrix data
