@@ -61,6 +61,31 @@ Two independently licensed candidates may close part of the missing recognition/
 
 Do not bundle either model until its upstream license text, file hash, model card, preprocessing contract and output tensor are captured in the app's third-party notices and tested. This is a candidate stack, not an approved integration.
 
+### Primary lightweight detector candidate: YuNet
+
+Follow-up verification found that OpenCV Zoo's YuNet model has its own MIT license file, and its model documentation describes a lightweight detector. YuNet outputs a face box plus five keypoints (eyes, nose and mouth corners), so it is a more direct fit for the five-point ArcFace alignment stage than the SCRFD lead above. The official OpenCV Zoo model card and model-specific license must be treated as the source of truth. This is still a candidate; the exact ONNX export, input tensor, output decoding and Android CPU performance must be tested.
+
+Official references:
+- YuNet model card: https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/README.md
+- YuNet model-specific MIT license: https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/LICENSE
+
+### AuraFace candidate: license verified, GHOST compatibility NOT verified
+
+The AuraFace-v1 repository publishes an Apache-2.0 LICENSE.md and an ONNX 512-dimensional ArcFace-style recognition model. This verifies the upstream model's stated license, but it does not prove compatibility with GHOST's crossface_ghost converter. The converter was trained for a particular embedding distribution; identical 512-dimensional output size is insufficient evidence. Treat AuraFace as experimental until its embeddings are passed through the exact converter and the generated swap is evaluated on consented test images. Do not bundle the other InsightFace-derived detector/landmark files from the same model repository: their licensing must be assessed separately.
+
+Official references:
+- AuraFace model files and license declaration: https://huggingface.co/fal/AuraFace-v1/tree/main
+- AuraFace Apache-2.0 license text: https://huggingface.co/fal/AuraFace-v1/blob/main/LICENSE.md
+- AuraFace model card: https://huggingface.co/fal/AuraFace-v1
+
+### Verified status versus assumptions
+
+- YuNet model-specific MIT license: verified from the official OpenCV Zoo model directory.
+- AuraFace-v1 Apache-2.0 license: verified from its upstream model repository.
+- GHOST + AuraFace embedding compatibility: unverified; must not be described as compatible yet.
+- YuNet Android integration and inference performance: unverified.
+- No model weights have been downloaded, bundled or run in this Android project yet.
+
 ## Implementation gate
 
 Before enabling the app's Start button, the project must have:
