@@ -14,12 +14,13 @@ android {
         versionName '0.2.0'
     }
 
-    // ONNX Runtime CPU backend: works without Qualcomm QNN and is the
-    // first inference backend for ARM64 MediaTek devices.
-    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
-
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    // CPU inference backend; does not require Qualcomm QNN.
+    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.32.0'
 }
