@@ -492,6 +492,7 @@ public class MainActivity extends Activity {
         service.putExtra("face_right", selectedFaceBox[2]);
         service.putExtra("face_bottom", selectedFaceBox[3]);
         service.putExtra("face_time_us", selectedFaceTimeUs);
+        service.putExtra("authorized_use", true);
         try {
             startForegroundService(service);
             Toast.makeText(this, "Background processing started. You can turn off the screen.", Toast.LENGTH_LONG).show();
