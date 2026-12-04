@@ -50,3 +50,23 @@ involving minors.
 
 
 Build validation: this branch is configured to run the Android debug build on pushes to the preview branch.
+
+## Video processing milestone
+
+Added `engine/VideoFrameProcessor.java`. It accepts frames that have already
+been decoded by a future Android video decoder, runs the existing local
+face-swap engine on each frame in order, reports progress, and supports
+cancellation. It returns processed bitmaps to the caller.
+
+This is **not yet end-to-end video face swapping**. The app still needs:
+- MediaExtractor/MediaCodec decoding and timestamp handling.
+- Stable face tracking across frames (the current frame processor detects
+  faces independently through the still-image engine).
+- MediaCodec encoding and MediaMuxer export.
+- Original-audio passthrough, rotation handling, memory-bounded frame queues,
+  and background-work integration.
+- Device testing on the target MediaTek phone.
+
+The frame processor currently holds the returned frame list in memory, so it
+must not be used on a full-length/high-resolution video until a streaming,
+bounded-memory decoder/encoder pipeline replaces that interface.
