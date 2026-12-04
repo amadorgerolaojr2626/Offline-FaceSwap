@@ -23,3 +23,27 @@ Push to main or run the Build Android APK workflow manually in GitHub Actions. D
 ## Device compatibility
 
 The app foundation targets Android 8.0 (API 26) and later. Actual inference performance and supported model backends will depend on the device and the engine added in a later milestone.
+
+
+## Face-swap engine integration preview (branch: engine-integration-preview)
+
+This branch imports an MIT-licensed Android ONNX face-swap pipeline from
+https://github.com/Parasaran-Python/android-face-fusion and wraps it in
+`engine/FaceSwapEngine.java`. The pipeline includes SCRFD detection, ArcFace
+embeddings, INSwapper inference, alignment, and blending. ONNX Runtime is added
+as an Android dependency. The first model initialization requires network
+access to download model files; downloaded files are cached in app-private
+storage for subsequent offline use.
+
+**Important limitations:** this is an integration preview, not a finished app.
+It currently exposes a still-image swap API only. Video decoding, frame-by-frame
+processing, audio preservation, export, robust background execution, device
+testing, and memory/performance tuning are not implemented or verified.
+The referenced model weights have separate licensing terms from the MIT
+source code; upstream describes them as non-commercial research models.
+Do not use them commercially or redistribute them unless the applicable
+model license expressly permits it.
+
+Use only images of people who have explicitly agreed to this use. The app must
+retain safeguards against non-consensual intimate imagery and sexual content
+involving minors.
