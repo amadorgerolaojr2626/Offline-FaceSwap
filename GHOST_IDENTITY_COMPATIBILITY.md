@@ -39,3 +39,20 @@ References:
 ## Important distinction
 
 The original GHOST PyTorch implementation and the FaceFusion ONNX deployment are not interchangeable model pipelines. The original GHOST encoder checkpoint, FaceFusion's ArcFace recognizer, and AuraFace-v1 must be treated as separate identity encoders until equivalence is demonstrated with numerical and visual tests.
+
+
+## Follow-up: exact FaceFusion encoder and its model-use restriction
+
+A check of FaceFusion's current source confirms that the GHOST path uses its common face-recognition output, then passes the raw 512D embedding through the GHOST converter and L2-normalizes the converted result. The recognizer is `arcface_w600k_r50`, aligned to the `arcface_112_v2` template and normalized as RGB values `(pixel / 127.5) - 1`.
+
+However, the official InsightFace model-zoo documentation states that its pretrained models are for non-commercial research purposes only. This restriction applies to the pretrained recognition model, even though the InsightFace library code itself is MIT-licensed. Therefore, do not automatically bundle or redistribute `arcface_w600k_r50.onnx` in this app. Its exact license/permission must be resolved for the intended use before adoption.
+
+Sources:
+- FaceFusion GHOST model and embedding path: https://github.com/facefusion/facefusion/blob/master/facefusion/processors/modules/face_swapper/core.py
+- FaceFusion recognizer preprocessing: https://github.com/facefusion/facefusion/blob/master/facefusion/face_recognizer.py
+- InsightFace official model-zoo usage restriction: https://github.com/deepinsight/insightface/blob/master/model_zoo/README.md
+- InsightFace model licensing FAQ: https://github.com/deepinsight/insightface/blob/master/python-package/docs/model_zoo.md
+
+### Decision update
+
+The technically matching FaceFusion encoder is now identified, but it is **not yet cleared for inclusion** because of its pretrained-model license restriction. Keep AuraFace-to-GHOST marked experimental. The next path is to identify a separately licensed ArcFace-compatible encoder that can lawfully be used with the GHOST converter, or obtain explicit permission for the FaceFusion/InsightFace weights. Do not download or bundle a restricted model just because its ONNX interface matches.
