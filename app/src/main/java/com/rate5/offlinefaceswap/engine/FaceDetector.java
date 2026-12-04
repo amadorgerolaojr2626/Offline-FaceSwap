@@ -185,6 +185,34 @@ public class FaceDetector {
         return output;
     }
 
+    /**
+     * ONNX Runtime returns batched model outputs as float[][][] for tensors
+     * shaped [1, N, C], while some exports expose [N, C] as float[][].
+     * Normalize both supported layouts before SCRFD parsing.
+     */
+    private static float[][] toRows(Object value, int expectedColumns) {
+        float[][] rows;
+        if (value instanceof float[][][]) {
+            float[][][] batch = (float[][][]) value;
+            if (batch.length != 1 || batch[0] == null) {
+                throw new IllegalArgumentException("Expected one batched SCRFD output");
+            }
+            rows = batch[0];
+        } else if (value instanceof float[][]) {
+            rows = (float[][]) value;
+        } else {
+            throw new IllegalArgumentException("Unsupported SCRFD output type: " +
+                    (value == null ? "null" : value.getClass().getName()));
+        }
+        if (rows.length == 0) throw new IllegalArgumentException("SCRFD output is empty");
+        for (float[] row : rows) {
+            if (row == null || row.length != expectedColumns) {
+                throw new IllegalArgumentException("Unexpected SCRFD output column count");
+            }
+        }
+        return rows;
+    }
+
     private List<Face> parseDetections(OrtSession.Result results, int originalWidth, int originalHeight) {
         return parseDetectionsWithThreshold(results, originalWidth, originalHeight, 0.5f);
     }
@@ -261,9 +289,9 @@ public class FaceDetector {
             float maxScore = 0.0f;
 
             for (int scaleIdx = 0; scaleIdx < 3; scaleIdx++) {
-                float[][] scores = (float[][]) results.get(scaleIdx).getValue();
-                float[][] boxes = (float[][]) results.get(scaleIdx + 3).getValue();
-                float[][] landmarks = (float[][]) results.get(scaleIdx + 6).getValue();
+                float[][] scores = toRows(results.get(scaleIdx).getValue(), 1);
+                float[][] boxes = toRows(results.get(scaleIdx + 3).getValue(), 4);
+                float[][] landmarks = toRows(results.get(scaleIdx + 6).getValue(), 10);
 
                 int stride = strides[scaleIdx];
                 int totalAnchors = scores.length;
@@ -473,8 +501,8 @@ public class FaceDetector {
         List<Face> allFaces = new ArrayList<>();
         try {
             for (int scaleIdx = 0; scaleIdx < strides.length; scaleIdx++) {
-                float[][] scores = (float[][]) results.get(scaleIdx).getValue();
-                float[][] boxes = (float[][]) results.get(scaleIdx + fmc).getValue();
+                float[][] scores = toRows(results.get(scaleIdx).getValue(), 1);
+                float[][] boxes = toRows(results.get(scaleIdx + fmc).getValue(), 4);
                 int stride = strides[scaleIdx];
                 int totalAnchors = scores.length;
                 int featH = INPUT_SIZE / stride;
