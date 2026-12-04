@@ -32,7 +32,7 @@ public final class TargetFrameProcessor {
         }
         List<YuNetFaceDetector.Face> faces = detector.detect(frame);
         if (faces.isEmpty()) {
-            throw new IOException("No target face was detected in this frame.");
+            return frame.copy(Bitmap.Config.ARGB_8888, false);
         }
         YuNetFaceDetector.Face target = faces.get(0);
         Bitmap aligned = FaceAligner.align(frame, target.landmarks, FaceAligner.GHOST_SIZE);
