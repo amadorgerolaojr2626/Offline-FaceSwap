@@ -51,6 +51,14 @@ public final class VideoFaceSwapExport {
         }
         File silentVideo = new File(parent == null ? outputMp4.getAbsoluteFile().getParentFile() : parent,
                 outputMp4.getName() + ".video-only.mp4");
+        // Detect and embed the source face once, then reuse its identity vector for every frame.
+        final float[] sourceEmbedding;
+        try {
+            sourceEmbedding = engine.prepareSourceEmbedding(source);
+        } catch (Exception e) {
+            source.recycle();
+            throw e;
+        }
         Mp4VideoEncoder[] encoderHolder = new Mp4VideoEncoder[1];
         boolean encoded = false;
         try (VideoFrameReader reader = new VideoFrameReader(context, targetVideoUri)) {
@@ -60,7 +68,7 @@ public final class VideoFaceSwapExport {
                 if (cancelled || Thread.currentThread().isInterrupted()) {
                     throw new InterruptedException("Video export cancelled");
                 }
-                Bitmap swapped = engine.swap(source, frame);
+                Bitmap swapped = engine.swapWithEmbedding(frame, sourceEmbedding);
                 try {
                     if (encoderHolder[0] == null) {
                         int w = swapped.getWidth() & ~1;
