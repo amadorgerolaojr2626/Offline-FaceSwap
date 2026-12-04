@@ -1,15 +1,25 @@
-# Offline FaceSwap
+# FaceFusion Android — Fresh Rebuild
 
-Android starter project for an offline video face-swap app.
+A clean Android project replacing the previous prototype. The project is designed for fully on-device processing and does not request internet access.
 
-## Current prototype
-- Select a source face photo from the device.
-- Select a target video from the device.
-- The app requests no internet permission and does not upload selected media.
-- The AI face-swap processing engine is not implemented in this starter build yet.
+## Current status
 
-## Build an APK
-GitHub Actions builds a debug APK when code is pushed to `main`, or when manually started from the Actions tab. Download the artifact named `Offline-FaceSwap-debug`.
+This commit is a fresh app foundation, not a completed face-swap engine. It provides:
+- Native Android photo and video selection.
+- A clean app structure with no remote API or media-upload code.
+- An explicit permission/consent reminder before any future processing.
+- A GitHub Actions workflow that builds a debug APK.
 
-## Next milestone
-Integrate on-device face detection, tracking, alignment, and face-swap inference, then add preview and MP4 export. Use only face images and videos you have permission to edit.
+Face detection, tracking, alignment, model inference, background processing, and MP4 export are not yet integrated. The app intentionally does not pretend that selecting media has performed a face swap.
+
+## Safety
+
+Use only media you own or have permission to edit. Do not create or distribute intimate imagery of anyone without their explicit consent, and never use this app to create sexual imagery involving minors. Any future processing integration must retain effective protections against non-consensual intimate imagery and sexual content involving minors.
+
+## Build
+
+Push to main or run the Build Android APK workflow manually in GitHub Actions. Download the artifact named FaceFusion-Android-debug.
+
+## Device compatibility
+
+The app foundation targets Android 8.0 (API 26) and later. Actual inference performance and supported model backends will depend on the device and the engine added in a later milestone.
