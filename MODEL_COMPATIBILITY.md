@@ -113,3 +113,21 @@ The repository's validation workflow completed successfully on commit `a7e078888
 This validates file integrity and graph structure only. It does not validate color order, normalization, YuNet decoding, AuraFace-to-GHOST embedding compatibility, Android ARM64 execution, or output quality. The next gate is a numerical and visual single-image test using exact preprocessing, followed by mobile CPU profiling. GHOST (about 515 MB) plus AuraFace (about 261 MB) also make storage and peak memory a major device constraint.
 
 Validation run: https://github.com/amadorgerolaojr2626/Offline-FaceSwap/actions/runs/47282913288
+
+
+## Android Java pipeline progress (2026-12-04, experimental)
+
+The following Java components have now been added to the repository:
+
+- `YuNetFaceDetector`: ONNX Runtime YuNet inference and five-point landmarks.
+- `FaceAligner`: similarity alignment to 112x112 identity and 256x256 GHOST templates.
+- `AuraFaceEmbedder`: experimental 112x112 RGB normalization and 512D output extraction.
+- `GhostEmbeddingConverter`: experimental crossface_ghost inference and L2 normalization.
+- `GhostFaceSwapper`: experimental 256x256 GHOST inference wrapper.
+- `SourceIdentityPipeline`: source-photo detection, alignment, identity extraction and conversion.
+- `FaceCompositor`: inverse similarity warp and soft radial alpha mask.
+- `TargetFrameProcessor`: one-frame target detection, GHOST inference and compositing.
+
+The Android build for the GHOST inference wrapper passed on run 47283689830. Builds for the new compositing and target-frame classes are being checked in runs 47283934119, 47283947010 and 47283961459.
+
+**These classes are integration code, not a verified working swap.** The app has not yet run the models on an Android device, AuraFace-to-GHOST compatibility remains unproven, and the single-frame output has not been visually evaluated. No video encoder, audio remux, model installer, or complete UI execution flow has been delivered. Keep the Start button disabled until the implementation gate above passes.
