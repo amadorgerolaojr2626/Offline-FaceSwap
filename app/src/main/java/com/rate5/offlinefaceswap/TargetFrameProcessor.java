@@ -42,6 +42,11 @@ public final class TargetFrameProcessor {
         try {
             generated = swapper.swapAlignedFace(aligned, convertedSourceEmbedding);
             float[][] landmarks68 = landmarker68.detect(frame, target);
+            // Never paint a generated face over an uncertain/occluded mouth.
+            // Keep the original frame intact until reliable mouth geometry is available.
+            if (landmarks68 == null) {
+                return frame.copy(Bitmap.Config.ARGB_8888, false);
+            }
             return FaceCompositor.composite(frame, generated, target.landmarks, landmarks68);
         } finally {
             if (!aligned.isRecycled()) aligned.recycle();
