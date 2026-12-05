@@ -10,7 +10,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 /**
- * Downloads the four pinned ONNX assets once into app-private storage.
+ * Downloads pinned ONNX assets once into app-private storage.
  * Call from a worker thread. Media is never uploaded; this is model-only setup.
  */
 public final class ModelInstaller {
@@ -24,12 +24,15 @@ public final class ModelInstaller {
         public final File identity;
         public final File converter;
         public final File swapper;
+        public final File landmark68;
 
-        private ModelSet(File detector, File identity, File converter, File swapper) {
+        private ModelSet(File detector, File identity, File converter, File swapper,
+                         File landmark68) {
             this.detector = detector;
             this.identity = identity;
             this.converter = converter;
             this.swapper = swapper;
+            this.landmark68 = landmark68;
         }
     }
 
@@ -49,7 +52,11 @@ public final class ModelInstaller {
                     "9ec5862d9ff1f723a7380ea89baf87cddec9c56670d4db766702657939284957"),
             new Asset("ghost_1_256.onnx",
                     "https://huggingface.co/facefusion/models-3.0.0/resolve/728b9659bd9691bf32cbf7f61af478d94b7ba81e/ghost_1_256.onnx",
-                    "4eac28021ae80128e9262080cf0da850e3190e41862650c9e805f9a516b3e924")
+                    "4eac28021ae80128e9262080cf0da850e3190e41862650c9e805f9a516b3e924"),
+            // FaceFusion 2DFAN4: 68-point face landmarks, MIT-licensed model.
+            new Asset("2dfan4.onnx",
+                    "https://huggingface.co/facefusion/models-3.0.0/resolve/main/2dfan4.onnx",
+                    "678c6fa539d52335a31c980feefdf4a6e02d781d83dce00af8a894f114557285")
     };
 
     private ModelInstaller() { }
@@ -62,11 +69,12 @@ public final class ModelInstaller {
                 new File(directory, ASSETS[0].fileName),
                 new File(directory, ASSETS[1].fileName),
                 new File(directory, ASSETS[2].fileName),
-                new File(directory, ASSETS[3].fileName));
+                new File(directory, ASSETS[3].fileName),
+                new File(directory, ASSETS[4].fileName));
     }
 
     public static long getApproximateDownloadBytes() {
-        return 711L * 1024L * 1024L;
+        return 809L * 1024L * 1024L;
     }
 
     private static void downloadAndVerify(File directory, Asset asset, ProgressListener listener)
@@ -78,7 +86,6 @@ public final class ModelInstaller {
                 listener.onProgress(asset.fileName, destination.length(), destination.length());
                 return;
             } catch (IOException invalid) {
-                // Remove a corrupted prior download and fetch a clean copy.
                 if (!destination.delete()) throw new IOException("Could not remove corrupted model: " + asset.fileName);
             }
         }
