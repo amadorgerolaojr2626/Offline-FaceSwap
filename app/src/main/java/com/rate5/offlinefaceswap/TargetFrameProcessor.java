@@ -16,7 +16,7 @@ import java.util.List;
  */
 public final class TargetFrameProcessor {
     private final YuNetFaceDetector detector;
-    private final GhostFaceSwapper swapper;
+    private final GhostFaceSwapper swapper;\n    private final FaceLandmarker68 landmarker68;
 
     public TargetFrameProcessor(OrtEnvironment environment, OrtSession detectorSession,
                                 OrtSession ghostSession) {
