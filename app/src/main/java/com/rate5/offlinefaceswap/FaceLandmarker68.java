@@ -31,7 +31,7 @@ public final class FaceLandmarker68 {
     private final String predictionName;
     private final String heatmapName;
 
-    public FaceLandmarker68(OrtEnvironment environment, OrtSession session) throws IOException {
+    public FaceLandmarker68(OrtEnvironment environment, OrtSession session) throws IOException, OrtException {
         if (environment == null || session == null) {
             throw new IllegalArgumentException("2DFAN4 runtime and session are required.");
         }
