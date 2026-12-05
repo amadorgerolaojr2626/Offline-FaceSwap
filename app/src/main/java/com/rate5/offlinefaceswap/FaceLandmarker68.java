@@ -85,7 +85,7 @@ public final class FaceLandmarker68 {
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
             canvas.drawBitmap(frame, transform, paint);
 
-            float[] input = toBgrNchw(crop);
+            float[] input = toRgbNchw(crop);
             try (OnnxTensor tensor = OnnxTensor.createTensor(environment,
                     FloatBuffer.wrap(input), new long[]{1, 3, SIZE, SIZE});
                  OrtSession.Result outputs = session.run(Collections.singletonMap(inputName, tensor))) {
@@ -119,17 +119,17 @@ public final class FaceLandmarker68 {
         }
     }
 
-    private static float[] toBgrNchw(Bitmap bitmap) {
+    private static float[] toRgbNchw(Bitmap bitmap) {
         int[] pixels = new int[SIZE * SIZE];
         bitmap.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE);
         float[] data = new float[3 * SIZE * SIZE];
         int plane = SIZE * SIZE;
         for (int i = 0; i < pixels.length; i++) {
             int color = pixels[i];
-            // FaceFusion passes OpenCV BGR pixels directly as NCHW.
-            data[i] = (color & 255) / 255f;
+            // FaceFusion converts its RGB frame directly to float32 NCHW / 255.
+            data[i] = ((color >>> 16) & 255) / 255f;
             data[plane + i] = ((color >>> 8) & 255) / 255f;
-            data[2 * plane + i] = ((color >>> 16) & 255) / 255f;
+            data[2 * plane + i] = (color & 255) / 255f;
         }
         return data;
     }
