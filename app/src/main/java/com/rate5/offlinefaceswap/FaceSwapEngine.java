@@ -87,6 +87,19 @@ public final class FaceSwapEngine implements AutoCloseable {
         return sourcePipeline.prepare(sourcePhoto);
     }
 
+    /** Swaps one target photo and returns a new bitmap owned by the caller. */
+    public Bitmap swapImage(Bitmap targetImage, float[] sourceIdentity)
+            throws IOException, OrtException {
+        ensureOpen();
+        if (targetImage == null || targetImage.isRecycled()) {
+            throw new IOException("The target image is unavailable.");
+        }
+        if (sourceIdentity == null || sourceIdentity.length == 0) {
+            throw new IOException("The source identity has not been prepared.");
+        }
+        return targetPipeline.processFrame(targetImage, sourceIdentity);
+    }
+
     /** Swaps the selected source identity into the selected video and writes an MP4. */
     public VideoExportPipeline.ExportResult exportVideo(Uri targetVideo, float[] sourceIdentity,
                                                          File outputFile,
