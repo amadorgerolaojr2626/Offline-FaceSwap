@@ -174,10 +174,19 @@ public class MainActivity extends Activity {
             Bitmap targetBitmap = null;
             Bitmap outputBitmap = null;
             try {
-                ModelInstaller.ModelSet models = ModelInstaller.install(this,
+                ModelInstaller.install(this,
                         new ModelInstaller.ProgressListener() {
+                            private String lastModel = "";
+                            private long lastShownBytes = 0;
+
                             @Override
                             public void onProgress(String name, long downloaded, long total) {
+                                // Avoid flooding the Android UI thread with one update per 256 KB chunk.
+                                boolean newModel = !name.equals(lastModel);
+                                boolean complete = total > 0 && downloaded >= total;
+                                if (!newModel && !complete && downloaded - lastShownBytes < 4L * 1024L * 1024L) return;
+                                lastModel = name;
+                                lastShownBytes = downloaded;
                                 String detail = total > 0
                                         ? name + " • " + formatMb(downloaded) + " / " + formatMb(total) + " MB"
                                         : name + " • " + formatMb(downloaded) + " MB downloaded";
