@@ -57,8 +57,24 @@ public final class FaceLandmarker68 {
         float scale = FACE_SPAN / span;
         float centerX = face.x + face.width * 0.5f;
         float centerY = face.y + face.height * 0.5f;
-        float translateX = SIZE * 0.5f - centerX * scale;
-        float translateY = SIZE * 0.5f - centerY * scale;
+        float roll = 0f;
+        if (face.landmarks != null && face.landmarks.length >= 2) {
+            float dx = face.landmarks[1][0] - face.landmarks[0][0];
+            float dy = face.landmarks[1][1] - face.landmarks[0][1];
+            if (Float.isFinite(dx) && Float.isFinite(dy) && Math.abs(dx) + Math.abs(dy) > 1f) {
+                roll = (float) Math.atan2(dy, dx);
+            }
+        }
+        // Rotate the crop to level the eyes, matching FaceFusion face-angle correction.
+        float theta = -roll;
+        float cos = (float) Math.cos(theta);
+        float sin = (float) Math.sin(theta);
+        float a = scale * cos;
+        float b = -scale * sin;
+        float c = scale * sin;
+        float d = scale * cos;
+        float translateX = SIZE * 0.5f - a * centerX - b * centerY;
+        float translateY = SIZE * 0.5f - c * centerX - d * centerY;
 
         Bitmap crop = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
         try {
@@ -66,8 +82,8 @@ public final class FaceLandmarker68 {
             canvas.drawColor(Color.BLACK);
             Matrix transform = new Matrix();
             transform.setValues(new float[]{
-                    scale, 0f, translateX,
-                    0f, scale, translateY,
+                    a, b, translateX,
+                    c, d, translateY,
                     0f, 0f, 1f
             });
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -79,7 +95,7 @@ public final class FaceLandmarker68 {
                  OrtSession.Result outputs = session.run(Collections.singletonMap(inputName, tensor))) {
                 float[] prediction = flatten(outputs.get(predictionName).get().getValue());
                 float[] heatmap = flatten(outputs.get(heatmapName).get().getValue());
-                if (prediction.length < 68 * 2 || heatmap.length < 68) return null;
+                if (prediction.length < 68 * 3 || heatmap.length < 68 * 64 * 64) return null;
 
                 float score = meanHeatmapPeak(heatmap);
                 if (!Float.isFinite(score) || score < MIN_SCORE) return null;
@@ -91,8 +107,12 @@ public final class FaceLandmarker68 {
                     if (!Float.isFinite(cropX) || !Float.isFinite(cropY)
                             || cropX < -24f || cropX > SIZE + 24f
                             || cropY < -24f || cropY > SIZE + 24f) return null;
-                    points[i][0] = (cropX - translateX) / scale;
-                    points[i][1] = (cropY - translateY) / scale;
+                    float rotatedX = cropX - SIZE * 0.5f;
+                    float rotatedY = cropY - SIZE * 0.5f;
+                    float unrotatedX = (float) (Math.cos(roll) * rotatedX - Math.sin(roll) * rotatedY) + SIZE * 0.5f;
+                    float unrotatedY = (float) (Math.sin(roll) * rotatedX + Math.cos(roll) * rotatedY) + SIZE * 0.5f;
+                    points[i][0] = (unrotatedX - SIZE * 0.5f) / scale + centerX;
+                    points[i][1] = (unrotatedY - SIZE * 0.5f) / scale + centerY;
                     if (!Float.isFinite(points[i][0]) || !Float.isFinite(points[i][1])) return null;
                 }
                 return points;
