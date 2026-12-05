@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/landmarks-68-integration
+      - feature/reswapper-existing-models
   pull_request:
     branches:
       - main
