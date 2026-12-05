@@ -35,7 +35,7 @@ public final class FaceSwapEngine implements AutoCloseable {
     private boolean closed;
 
     private FaceSwapEngine(Context context, OrtSession detector, OrtSession identity,
-                           OrtSession converter, OrtSession swapper, OrtSession landmark68) throws IOException {
+                           OrtSession converter, OrtSession swapper, OrtSession landmark68) throws IOException, OrtException {
         this.context = context.getApplicationContext();
         OrtEnvironment environment = OrtEnvironment.getEnvironment();
         detectorSession = detector;
