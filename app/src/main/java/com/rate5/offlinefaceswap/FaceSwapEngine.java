@@ -25,25 +25,25 @@ public final class FaceSwapEngine implements AutoCloseable {
     private static final String GHOST_SWAPPER_SHA256 =
             "4eac28021ae80128e9262080cf0da850e3190e41862650c9e805f9a516b3e924";
 
-    private final Context context;
+    private static final String LANDMARK68_SHA256 =\n            "678c6fa539d52335a31c980feefdf4a6e02d781d83dce00af8a894f114557285";\n\n    private final Context context;
     private final OrtSession detectorSession;
     private final OrtSession identitySession;
     private final OrtSession converterSession;
-    private final OrtSession swapperSession;
+    private final OrtSession swapperSession;\n    private final OrtSession landmark68Session;
     private final SourceIdentityPipeline sourcePipeline;
     private final TargetFrameProcessor targetPipeline;
     private boolean closed;
 
     private FaceSwapEngine(Context context, OrtSession detector, OrtSession identity,
-                           OrtSession converter, OrtSession swapper) {
+                           OrtSession converter, OrtSession swapper, OrtSession landmark68) throws IOException {
         this.context = context.getApplicationContext();
         OrtEnvironment environment = OrtEnvironment.getEnvironment();
         detectorSession = detector;
         identitySession = identity;
         converterSession = converter;
-        swapperSession = swapper;
+        swapperSession = swapper;\n        landmark68Session = landmark68;
         sourcePipeline = new SourceIdentityPipeline(environment, detector, identity, converter);
-        targetPipeline = new TargetFrameProcessor(environment, detector, swapper);
+        targetPipeline = new TargetFrameProcessor(environment, detector, swapper, landmark68);
     }
 
     /** Opens only hash-verified model files from the app-private model directory. */
@@ -53,20 +53,20 @@ public final class FaceSwapEngine implements AutoCloseable {
         File detector = new File(directory, "face_detection_yunet_2023mar.onnx");
         File identity = new File(directory, "arcface_w600k_r50.onnx");
         File converter = new File(directory, "crossface_ghost.onnx");
-        File swapper = new File(directory, "ghost_1_256.onnx");
+        File swapper = new File(directory, "ghost_1_256.onnx");\n        File landmark68 = new File(directory, "2dfan4.onnx");
 
         OrtSession detectorSession = null;
         OrtSession identitySession = null;
         OrtSession converterSession = null;
-        OrtSession swapperSession = null;
+        OrtSession swapperSession = null;\n        OrtSession landmark68Session = null;
         try {
             detectorSession = OfflineModelRuntime.openVerifiedCpuSession(detector, YUNET_SHA256);
             identitySession = OfflineModelRuntime.openVerifiedCpuSession(identity, ARCFACE_SHA256);
             converterSession = OfflineModelRuntime.openVerifiedCpuSession(converter, GHOST_CONVERTER_SHA256);
-            swapperSession = OfflineModelRuntime.openVerifiedCpuSession(swapper, GHOST_SWAPPER_SHA256);
-            return new FaceSwapEngine(context, detectorSession, identitySession, converterSession, swapperSession);
+            swapperSession = OfflineModelRuntime.openVerifiedCpuSession(swapper, GHOST_SWAPPER_SHA256);\n            landmark68Session = OfflineModelRuntime.openVerifiedCpuSession(landmark68, LANDMARK68_SHA256);
+            return new FaceSwapEngine(context, detectorSession, identitySession, converterSession, swapperSession, landmark68Session);
         } catch (IOException | OrtException error) {
-            closeQuietly(swapperSession);
+            closeQuietly(landmark68Session);\n            closeQuietly(landmark68Session);\n        closeQuietly(swapperSession);
             closeQuietly(converterSession);
             closeQuietly(identitySession);
             closeQuietly(detectorSession);
