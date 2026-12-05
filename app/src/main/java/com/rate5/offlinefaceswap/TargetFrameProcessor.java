@@ -2,26 +2,28 @@ package com.rate5.offlinefaceswap;
 
 import android.graphics.Bitmap;
 
+import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtSession;
-import ai.onnxruntime.OrtEnvironment;
 
 import java.io.IOException;
 import java.util.List;
 
 /**
- * Experimental one-frame processing chain:
- * YuNet target detection -> GHOST alignment/inference -> inverse warp compositing.
- * The source identity embedding must already be prepared from a permitted photo.
+ * One-frame chain: YuNet detection -> GHOST alignment/inference ->
+ * 2DFAN4 contour landmarks -> inverse-warp compositing.
  */
 public final class TargetFrameProcessor {
     private final YuNetFaceDetector detector;
-    private final GhostFaceSwapper swapper;\n    private final FaceLandmarker68 landmarker68;
+    private final GhostFaceSwapper swapper;
+    private final FaceLandmarker68 landmarker68;
 
     public TargetFrameProcessor(OrtEnvironment environment, OrtSession detectorSession,
-                                OrtSession ghostSession) {
+                                OrtSession ghostSession, OrtSession landmark68Session)
+            throws IOException, OrtException {
         detector = new YuNetFaceDetector(environment, detectorSession);
         swapper = new GhostFaceSwapper(environment, ghostSession);
+        landmarker68 = new FaceLandmarker68(environment, landmark68Session);
     }
 
     /** Processes the highest-confidence face in one frame; caller owns result. */
@@ -39,7 +41,8 @@ public final class TargetFrameProcessor {
         Bitmap generated = null;
         try {
             generated = swapper.swapAlignedFace(aligned, convertedSourceEmbedding);
-            return FaceCompositor.composite(frame, generated, target.landmarks);
+            float[][] landmarks68 = landmarker68.detect(frame, target);
+            return FaceCompositor.composite(frame, generated, target.landmarks, landmarks68);
         } finally {
             if (!aligned.isRecycled()) aligned.recycle();
             if (generated != null && !generated.isRecycled()) generated.recycle();
