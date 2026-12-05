@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - feature/landmarks-68-integration
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
