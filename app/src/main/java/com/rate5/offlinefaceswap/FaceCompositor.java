@@ -1,10 +1,12 @@
 package com.rate5.offlinefaceswap;
 
 import android.graphics.Bitmap;
+import android.graphics.BlurMaskFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
@@ -21,13 +23,24 @@ public final class FaceCompositor {
     };
     private FaceCompositor() { }
 
+    /** Backward-compatible fallback while 68-point inference is unavailable. */
     public static Bitmap composite(Bitmap originalFrame, Bitmap swappedFace, float[][] landmarks)
+            throws IOException {
+        return composite(originalFrame, swappedFace, landmarks, null);
+    }
+
+    /**
+     * Composites with a face-contour mask when 68 target landmarks are supplied.
+     * Five-point geometry remains responsible for the GHOST inverse transform.
+     */
+    public static Bitmap composite(Bitmap originalFrame, Bitmap swappedFace,
+                                   float[][] landmarks5, float[][] landmarks68)
             throws IOException {
         if (originalFrame == null || originalFrame.isRecycled() || swappedFace == null
                 || swappedFace.isRecycled() || swappedFace.getWidth() != SIZE || swappedFace.getHeight() != SIZE) {
             throw new IOException("The frame or generated face crop is invalid.");
         }
-        Matrix forward = estimateForward(landmarks);
+        Matrix forward = estimateForward(landmarks5);
         Matrix inverse = new Matrix();
         if (!forward.invert(inverse)) throw new IOException("Could not map the generated face back into the frame.");
 
@@ -35,12 +48,12 @@ public final class FaceCompositor {
         if (masked == null) throw new IOException("Could not prepare the generated face mask.");
         try {
             Canvas maskCanvas = new Canvas(masked);
-            Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
-            maskPaint.setShader(new RadialGradient(SIZE / 2f, SIZE / 2f, SIZE * 0.70f,
-                    new int[]{Color.WHITE, Color.WHITE, Color.TRANSPARENT},
-                    new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP));
-            maskCanvas.drawRect(0, 0, SIZE, SIZE, maskPaint);
+            if (isValid68(landmarks68)) {
+                drawLandmarkMask(maskCanvas, forward, landmarks68);
+            } else {
+                drawFallbackMask(maskCanvas);
+            }
+
             Bitmap result = originalFrame.copy(Bitmap.Config.ARGB_8888, true);
             if (result == null) throw new IOException("Could not copy the video frame.");
             Canvas canvas = new Canvas(result);
@@ -49,6 +62,65 @@ public final class FaceCompositor {
         } finally {
             masked.recycle();
         }
+    }
+
+    private static void drawFallbackMask(Canvas canvas) {
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+        paint.setShader(new RadialGradient(SIZE / 2f, SIZE / 2f, SIZE * 0.70f,
+                new int[]{Color.WHITE, Color.WHITE, Color.TRANSPARENT},
+                new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawRect(0, 0, SIZE, SIZE, paint);
+    }
+
+    private static boolean isValid68(float[][] points) {
+        if (points == null || points.length != 68) return false;
+        for (float[] point : points) {
+            if (point == null || point.length < 2
+                    || !Float.isFinite(point[0]) || !Float.isFinite(point[1])) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Uses jaw points 0-16 and brow points 17-26 to constrain cheek/side blending.
+     * The forehead edge is extended above the brows to avoid cutting the upper face.
+     */
+    private static void drawLandmarkMask(Canvas canvas, Matrix frameToCrop, float[][] points) {
+        float[] mapped = new float[68 * 2];
+        for (int i = 0; i < 68; i++) {
+            mapped[i * 2] = points[i][0];
+            mapped[i * 2 + 1] = points[i][1];
+        }
+        frameToCrop.mapPoints(mapped);
+
+        Path contour = new Path();
+        contour.moveTo(mapped[0], mapped[1]);
+        for (int i = 1; i <= 16; i++) contour.lineTo(mapped[i * 2], mapped[i * 2 + 1]);
+
+        // Right brow outer-to-inner, then left brow inner-to-outer.
+        for (int i = 26; i >= 17; i--) contour.lineTo(mapped[i * 2], mapped[i * 2 + 1]);
+
+        // Extend the brow line upward to cover forehead while keeping the mask face-shaped.
+        float browCenterX = 0f, browCenterY = 0f;
+        for (int i = 17; i <= 26; i++) {
+            browCenterX += mapped[i * 2];
+            browCenterY += mapped[i * 2 + 1];
+        }
+        browCenterX /= 10f;
+        browCenterY /= 10f;
+        float jawCenterY = (mapped[8 * 2 + 1] + mapped[0 * 2 + 1] + mapped[16 * 2 + 1]) / 3f;
+        float foreheadLift = Math.max(10f, Math.min(42f, (jawCenterY - browCenterY) * 0.42f));
+        contour.lineTo(mapped[17 * 2], mapped[17 * 2 + 1] - foreheadLift);
+        contour.quadTo(browCenterX, browCenterY - foreheadLift * 1.25f,
+                mapped[26 * 2], mapped[26 * 2 + 1] - foreheadLift);
+        contour.close();
+
+        Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        maskPaint.setColor(Color.WHITE);
+        maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+        maskPaint.setMaskFilter(new BlurMaskFilter(3.5f, BlurMaskFilter.Blur.NORMAL));
+        canvas.drawPath(contour, maskPaint);
     }
 
     private static Matrix estimateForward(float[][] points) throws IOException {
