@@ -23,13 +23,11 @@ import java.util.Collections;
 public final class FaceLandmarker68 {
     private static final int SIZE = 256;
     private static final float FACE_SPAN = 195f;
-    private static final float MIN_SCORE = 0.35f;
+    private static final float MIN_SCORE = 0.45f;
 
     private final OrtEnvironment environment;
     private final OrtSession session;
     private final String inputName;
-    private final String predictionName;
-    private final String heatmapName;
 
     public FaceLandmarker68(OrtEnvironment environment, OrtSession session) throws IOException, OrtException {
         if (environment == null || session == null) {
@@ -41,8 +39,6 @@ public final class FaceLandmarker68 {
             throw new IOException("2DFAN4 model has unexpected input/output metadata.");
         }
         inputName = session.getInputInfo().keySet().iterator().next();
-        predictionName = session.getOutputInfo().keySet().toArray(new String[0])[0];
-        heatmapName = session.getOutputInfo().keySet().toArray(new String[0])[1];
     }
 
     /**
@@ -93,8 +89,9 @@ public final class FaceLandmarker68 {
             try (OnnxTensor tensor = OnnxTensor.createTensor(environment,
                     FloatBuffer.wrap(input), new long[]{1, 3, SIZE, SIZE});
                  OrtSession.Result outputs = session.run(Collections.singletonMap(inputName, tensor))) {
-                float[] prediction = flatten(outputs.get(predictionName).get().getValue());
-                float[] heatmap = flatten(outputs.get(heatmapName).get().getValue());
+                // ONNX output order is prediction first, then the 68 heatmaps.
+                float[] prediction = flatten(outputs.get(0).getValue().getValue());
+                float[] heatmap = flatten(outputs.get(1).getValue().getValue());
                 if (prediction.length < 68 * 3 || heatmap.length < 68 * 64 * 64) return null;
 
                 float score = meanHeatmapPeak(heatmap);
