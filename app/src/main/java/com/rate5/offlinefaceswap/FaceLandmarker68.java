@@ -97,6 +97,11 @@ public final class FaceLandmarker68 {
                 float score = meanHeatmapPeak(heatmap);
                 if (!Float.isFinite(score) || score < MIN_SCORE) return null;
 
+                // Fail closed when the mouth region is not confidently localized.
+                // This is a safety gate for partial occlusion (food, hands, utensils),
+                // not an object detector: uncertain frames are left unchanged by the caller.
+                if (!mouthLandmarksReliable(heatmap)) return null;
+
                 float[][] points = new float[68][2];
                 for (int i = 0; i < 68; i++) {
                     float cropX = prediction[i * 3] * 4f;
@@ -162,6 +167,21 @@ public final class FaceLandmarker68 {
         for (int i = 0; i < Array.getLength(value); i++) {
             copyFloats(Array.get(value, i), output, offset);
         }
+    }
+
+    private static boolean mouthLandmarksReliable(float[] heatmap) {
+        if (heatmap.length < 68 * 64 * 64) return false;
+        final int area = 64 * 64;
+        // 2DFAN4 landmark indices 48-67 describe the outer and inner lips.
+        for (int point = 48; point < 68; point++) {
+            float peak = Float.NEGATIVE_INFINITY;
+            int start = point * area;
+            for (int i = 0; i < area; i++) {
+                peak = Math.max(peak, heatmap[start + i]);
+            }
+            if (!Float.isFinite(peak) || peak < MIN_SCORE) return false;
+        }
+        return true;
     }
 
     private static float meanHeatmapPeak(float[] heatmap) {
