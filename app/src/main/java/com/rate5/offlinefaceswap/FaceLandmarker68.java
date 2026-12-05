@@ -129,9 +129,10 @@ public final class FaceLandmarker68 {
         int plane = SIZE * SIZE;
         for (int i = 0; i < pixels.length; i++) {
             int color = pixels[i];
-            data[i] = ((color >>> 16) & 255) / 255f;
+            // FaceFusion passes OpenCV BGR pixels directly as NCHW.
+            data[i] = (color & 255) / 255f;
             data[plane + i] = ((color >>> 8) & 255) / 255f;
-            data[2 * plane + i] = (color & 255) / 255f;
+            data[2 * plane + i] = ((color >>> 16) & 255) / 255f;
         }
         return data;
     }
