@@ -90,8 +90,8 @@ public final class FaceLandmarker68 {
                     FloatBuffer.wrap(input), new long[]{1, 3, SIZE, SIZE});
                  OrtSession.Result outputs = session.run(Collections.singletonMap(inputName, tensor))) {
                 // ONNX output order is prediction first, then the 68 heatmaps.
-                float[] prediction = flatten(outputs.get(0).getValue().getValue());
-                float[] heatmap = flatten(outputs.get(1).getValue().getValue());
+                float[] prediction = flatten(outputs.get(0).getValue());
+                float[] heatmap = flatten(outputs.get(1).getValue());
                 if (prediction.length < 68 * 3 || heatmap.length < 68 * 64 * 64) return null;
 
                 float score = meanHeatmapPeak(heatmap);
