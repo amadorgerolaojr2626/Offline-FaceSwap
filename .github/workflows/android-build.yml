@@ -5,6 +5,7 @@ on:
     branches:
       - feature/landmarks-68-integration
       - feature/reswapper-existing-models
+      - feature/mouth-occlusion-safeguard
   pull_request:
     branches:
       - main
