@@ -6,6 +6,7 @@ on:
       - feature/landmarks-68-integration
       - feature/reswapper-existing-models
       - feature/mouth-occlusion-safeguard
+      - feature/faceocc-onnx-export
   pull_request:
     branches:
       - main
