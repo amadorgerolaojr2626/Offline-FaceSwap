@@ -89,7 +89,7 @@ public final class FaceLandmarker68 {
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
             canvas.drawBitmap(frame, transform, paint);
 
-            float[] input = toRgbNchw(crop);
+            float[] input = toBgrNchw(crop);
             try (OnnxTensor tensor = OnnxTensor.createTensor(environment,
                     FloatBuffer.wrap(input), new long[]{1, 3, SIZE, SIZE});
                  OrtSession.Result outputs = session.run(Collections.singletonMap(inputName, tensor))) {
@@ -122,7 +122,7 @@ public final class FaceLandmarker68 {
         }
     }
 
-    private static float[] toRgbNchw(Bitmap bitmap) {
+    private static float[] toBgrNchw(Bitmap bitmap) {
         int[] pixels = new int[SIZE * SIZE];
         bitmap.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE);
         float[] data = new float[3 * SIZE * SIZE];
