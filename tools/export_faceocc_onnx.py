@@ -68,6 +68,7 @@ def main():
         opset_version=17,
         do_constant_folding=True,
         dynamic_axes=None,
+        dynamo=False,
     )
     graph = onnx.load(str(OUTPUT))
     onnx.checker.check_model(graph)
