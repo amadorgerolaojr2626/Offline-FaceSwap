@@ -157,6 +157,10 @@ public final class ModelInstaller {
                                 mismatched.add(name + " [actual SHA-256 " + actualHash + "]");
                                 continue;
                             }
+                            // A selected folder may contain duplicate filenames in different
+                            // subfolders. If an earlier duplicate was invalid but this copy is
+                            // valid, the valid model wins and clears the earlier mismatch.
+                            mismatched.removeIf(value -> value.startsWith(name + " [actual SHA-256 "));
                             if (destination.exists() && !destination.delete()) {
                                 if (partial.exists()) partial.delete();
                                 throw new IOException("Could not replace existing " + name);
