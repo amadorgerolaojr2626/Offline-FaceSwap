@@ -24,6 +24,10 @@ import java.util.List;
  * plus estimated head pose angles for diagnostics and future mesh warping.
  */
 public final class FaceMesh3D implements AutoCloseable {
+    // MediaPipe's standard face-oval loop, ordered around the full face boundary.
+    private static final int[] OVAL_INDEX = {10,338,297,332,284,251,389,356,454,323,361,288,
+        397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,
+        54,103,67,109};
     // ArcFace/GHOST expects eye centers, nose tip and mouth corners (not eye outer corners).
     private final FaceLandmarker landmarker;
 
@@ -77,6 +81,13 @@ public final class FaceMesh3D implements AutoCloseable {
         for (float[] anchor : anchors) {
             if (!Float.isFinite(anchor[0]) || !Float.isFinite(anchor[1])) return null;
         }
+        float[][] faceOval = new float[OVAL_INDEX.length][2];
+        for (int i = 0; i < OVAL_INDEX.length; i++) {
+            NormalizedLandmark point = points.get(OVAL_INDEX[i]);
+            faceOval[i][0] = point.x() * bitmap.getWidth();
+            faceOval[i][1] = point.y() * bitmap.getHeight();
+            if (!Float.isFinite(faceOval[i][0]) || !Float.isFinite(faceOval[i][1])) return null;
+        }
 
         // Estimate orientation from the 3D eye line and nose displacement.
         float eyeDx = rightEye.x() - leftEye.x();
@@ -88,7 +99,7 @@ public final class FaceMesh3D implements AutoCloseable {
         float eyeWidth = Math.max(0.0001f, (float) Math.sqrt(eyeDx * eyeDx + eyeDy * eyeDy));
         float yaw = (float) Math.toDegrees(Math.atan2(nose.z() - eyeMidZ, eyeWidth));
         float pitch = (float) Math.toDegrees(Math.atan2(nose.y() - eyeMidY, eyeWidth));
-        return new MeshResult(anchors, roll, yaw, pitch, points.size());
+        return new MeshResult(anchors, faceOval, roll, yaw, pitch, points.size());
     }
 
     private static NormalizedLandmark midpoint(NormalizedLandmark a, NormalizedLandmark b) {
@@ -100,10 +111,11 @@ public final class FaceMesh3D implements AutoCloseable {
 
     public static final class MeshResult {
         public final float[][] anchors5;
+        public final float[][] faceOval;
         public final float rollDegrees, yawEstimateDegrees, pitchEstimateDegrees;
         public final int landmarkCount;
-        MeshResult(float[][] anchors5, float roll, float yaw, float pitch, int count) {
-            this.anchors5 = anchors5; this.rollDegrees = roll;
+        MeshResult(float[][] anchors5, float[][] faceOval, float roll, float yaw, float pitch, int count) {
+            this.anchors5 = anchors5; this.faceOval = faceOval; this.rollDegrees = roll;
             this.yawEstimateDegrees = yaw; this.pitchEstimateDegrees = pitch;
             this.landmarkCount = count;
         }
