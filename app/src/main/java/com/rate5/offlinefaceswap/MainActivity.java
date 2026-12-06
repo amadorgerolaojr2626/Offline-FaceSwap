@@ -28,11 +28,13 @@ import ai.onnxruntime.OrtException;
 public class MainActivity extends Activity {
     private static final int PICK_SOURCE = 10;
     private static final int PICK_TARGET = 11;
+    private static final int PICK_MODEL_FOLDER = 12;
     private Uri sourceImage;
     private Uri targetImage;
     private TextView sourceStatus;
     private TextView targetStatus;
     private TextView progressStatus;
+    private TextView modelFolderStatus;
     private Button runButton;
     private CheckBox permissionCheck;
     private ProgressBar progressBar;
@@ -115,11 +117,17 @@ public class MainActivity extends Activity {
         page.addView(resultPreview, full());
 
         TextView note = new TextView(this);
-        note.setText("Model setup checks your existing files first. Valid models already stored by this app are reused and skipped; only missing or invalid models are downloaded. The new 3D face-landmark model is approximately 3.76 MB.");
+        note.setText("Search your phone for model files. Choose the folder that contains your existing models once; the app searches inside it and imports only files that pass SHA-256 verification. Android requires permission to access folders.");
         note.setTextColor(0xFF9EABBE);
         note.setTextSize(12);
         note.setPadding(0, dp(18), 0, 0);
         page.addView(note, full());
+        Button findModelsButton = makeButton("Search phone for existing models");
+        page.addView(findModelsButton, full());
+        modelFolderStatus = addStatus(page, "No model folder selected yet");
+        String savedFolder = getPreferences(MODE_PRIVATE).getString("model_tree_uri", null);
+        if (savedFolder != null) modelFolderStatus.setText("A model folder is saved; it will be searched automatically.");
+        findModelsButton.setOnClickListener(v -> chooseModelFolder());
 
         setContentView(scroll);
     }
@@ -132,11 +140,30 @@ public class MainActivity extends Activity {
         startActivityForResult(intent, request);
     }
 
+    private void chooseModelFolder() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        startActivityForResult(intent, PICK_MODEL_FOLDER);
+    }
+
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri selected = data.getData();
+        if (request == PICK_MODEL_FOLDER) {
+            try {
+                int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                getContentResolver().takePersistableUriPermission(selected, flags);
+                getPreferences(MODE_PRIVATE).edit().putString("model_tree_uri", selected.toString()).apply();
+                if (modelFolderStatus != null) modelFolderStatus.setText("Folder saved. Existing models will be searched automatically before downloads.");
+            } catch (SecurityException error) {
+                Toast.makeText(this, "Could not save folder access. Please select it again.", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         try {
             getContentResolver().takePersistableUriPermission(selected, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (SecurityException ignored) { }
@@ -174,6 +201,20 @@ public class MainActivity extends Activity {
             Bitmap targetBitmap = null;
             Bitmap outputBitmap = null;
             try {
+                String savedModelFolder = getPreferences(MODE_PRIVATE).getString("model_tree_uri", null);
+                if (savedModelFolder != null) {
+                    showProgress("Searching your selected phone folder for existing AI models…");
+                    int imported = ModelInstaller.importFromTree(this, Uri.parse(savedModelFolder),
+                            new ModelInstaller.ProgressListener() {
+                                @Override public void onProgress(String name, long downloaded, long total) { }
+                                @Override public boolean isCancelled() { return cancelled || isFinishing(); }
+                                @Override public void onModelImported(String name, long bytes) {
+                                    showProgress("Found and verified existing model: " + name);
+                                }
+                            });
+                    showProgress(imported > 0 ? "Imported " + imported + " verified model(s). Checking remaining models…"
+                            : "No approved model files found in that folder. Checking app storage and missing models…");
+                }
                 ModelInstaller.install(this,
                         new ModelInstaller.ProgressListener() {
                             private String lastModel = "";
