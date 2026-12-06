@@ -46,7 +46,8 @@ public final class TargetFrameProcessor {
         try {
             generated = swapper.swapAlignedFace(aligned, convertedSourceEmbedding);
             float[][] landmarks68 = landmarker68.detect(frame, target);
-            return FaceCompositor.composite(frame, generated, alignment5, landmarks68);
+            return FaceCompositor.composite(frame, generated, alignment5, landmarks68,
+                    mesh != null ? mesh.faceOval : null);
         } finally {
             if (!aligned.isRecycled()) aligned.recycle();
             if (generated != null && !generated.isRecycled()) generated.recycle();
