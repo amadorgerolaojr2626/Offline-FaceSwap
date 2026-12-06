@@ -190,7 +190,11 @@ public class MainActivity extends Activity {
                                 String detail = total > 0
                                         ? name + " • " + formatMb(downloaded) + " / " + formatMb(total) + " MB"
                                         : name + " • " + formatMb(downloaded) + " MB downloaded";
-                                showProgress(detail);
+                                showProgress("Downloading " + detail);
+                            }
+                            @Override
+                            public void onModelReused(String name, long verifiedBytes) {
+                                showProgress("Verified and reusing existing model: " + name);
                             }
                             @Override
                             public boolean isCancelled() { return cancelled || isFinishing(); }
