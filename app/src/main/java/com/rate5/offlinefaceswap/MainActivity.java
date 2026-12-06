@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
         page.addView(resultPreview, full());
 
         TextView note = new TextView(this);
-        note.setText("The first model setup downloads approximately 809 MB. Keep the app open and use a stable connection. After setup, the models are stored locally.");
+        note.setText("The first model setup downloads approximately 813 MB. Keep the app open and use a stable connection. After setup, the models are stored locally.");
         note.setTextColor(0xFF9EABBE);
         note.setTextSize(12);
         note.setPadding(0, dp(18), 0, 0);
@@ -205,7 +205,7 @@ public class MainActivity extends Activity {
                 try (FaceSwapEngine engine = FaceSwapEngine.open(getApplicationContext())) {
                     showProgress("Analyzing source face…");
                     float[] identity = engine.prepareSource(sourceBitmap);
-                    showProgress("Detecting target face and mapping 68 landmarks…");
+                    showProgress("Detecting target face and mapping 478-point 3D mesh + 68 landmarks…");
                     outputBitmap = engine.swapImage(targetBitmap, identity);
                 }
                 if (cancelled || isFinishing()) return;
