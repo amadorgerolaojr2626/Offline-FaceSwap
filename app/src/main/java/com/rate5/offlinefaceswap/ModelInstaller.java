@@ -1,6 +1,10 @@
 package com.rate5.offlinefaceswap;
 
 import android.content.Context;
+import android.content.ContentResolver;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.DocumentsContract;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -8,6 +12,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Downloads pinned, hash-verified model assets into app-private storage. */
 public final class ModelInstaller {
@@ -15,6 +21,7 @@ public final class ModelInstaller {
         void onProgress(String modelName, long downloadedBytes, long totalBytes);
         boolean isCancelled();
         default void onModelReused(String modelName, long verifiedBytes) { }
+        default void onModelImported(String modelName, long verifiedBytes) { }
     }
 
     public static final class ModelSet {
@@ -62,6 +69,91 @@ public final class ModelInstaller {
             new File(directory, ASSETS[1].fileName), new File(directory, ASSETS[2].fileName),
             new File(directory, ASSETS[3].fileName), new File(directory, ASSETS[4].fileName),
             new File(directory, ASSETS[5].fileName));
+    }
+
+    /**
+     * Searches one user-authorized phone folder recursively and imports only
+     * exact, SHA-256-verified model files. Android scoped storage requires the
+     * user to grant this folder access; the app cannot silently scan all storage.
+     */
+    public static int importFromTree(Context context, Uri treeUri, ProgressListener listener)
+            throws IOException {
+        if (context == null || treeUri == null || listener == null) {
+            throw new IllegalArgumentException("Context, folder permission, and listener are required.");
+        }
+        File directory = OfflineModelRuntime.getModelDirectory(context.getFilesDir());
+        Set<String> imported = new HashSet<>();
+        Set<String> visited = new HashSet<>();
+        String rootId = DocumentsContract.getTreeDocumentId(treeUri);
+        searchTree(context.getContentResolver(), treeUri, rootId, directory, listener,
+                imported, visited, 0);
+        return imported.size();
+    }
+
+    private static void searchTree(ContentResolver resolver, Uri treeUri, String documentId,
+                                   File destinationDirectory, ProgressListener listener,
+                                   Set<String> imported, Set<String> visited, int depth)
+            throws IOException {
+        if (listener.isCancelled()) throw new IOException("Model folder search was cancelled.");
+        if (depth > 20 || visited.size() > 10000 || !visited.add(documentId)) return;
+
+        Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId);
+        String[] columns = { DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE };
+        try (Cursor cursor = resolver.query(childrenUri, columns, null, null, null)) {
+            if (cursor == null) return;
+            int idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+            int nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+            int mimeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE);
+            while (cursor.moveToNext()) {
+                if (listener.isCancelled()) throw new IOException("Model folder search was cancelled.");
+                String childId = cursor.getString(idColumn);
+                String name = cursor.getString(nameColumn);
+                String mime = cursor.getString(mimeColumn);
+                if (name == null || childId == null) continue;
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    searchTree(resolver, treeUri, childId, destinationDirectory, listener,
+                            imported, visited, depth + 1);
+                } else {
+                    for (Asset asset : ASSETS) {
+                        if (asset.fileName.equals(name) && !imported.contains(name)) {
+                            Uri fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId);
+                            File destination = new File(destinationDirectory, asset.fileName);
+                            File partial = new File(destinationDirectory, asset.fileName + ".import");
+                            try (InputStream input = resolver.openInputStream(fileUri);
+                                 FileOutputStream output = new FileOutputStream(partial, false)) {
+                                if (input == null) throw new IOException("Cannot read " + name);
+                                byte[] buffer = new byte[BUFFER_SIZE];
+                                int count;
+                                while ((count = input.read(buffer)) != -1) {
+                                    if (listener.isCancelled()) throw new IOException("Model import was cancelled.");
+                                    output.write(buffer, 0, count);
+                                }
+                                output.getFD().sync();
+                            } catch (IOException error) {
+                                if (partial.exists()) partial.delete();
+                                throw error;
+                            }
+                            try {
+                                ModelFileVerifier.verifySha256(partial, asset.sha256);
+                                if (destination.exists() && !destination.delete()) {
+                                    throw new IOException("Could not replace existing " + name);
+                                }
+                                if (!partial.renameTo(destination)) throw new IOException("Could not finalize " + name);
+                                imported.add(name);
+                                listener.onModelImported(name, destination.length());
+                            } catch (IOException invalid) {
+                                if (partial.exists()) partial.delete();
+                                // Ignore a same-named file that is not the approved model.
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (SecurityException denied) {
+            throw new IOException("Folder access was denied. Please select the model folder again.", denied);
+        }
     }
 
     public static long getApproximateDownloadBytes() {
