@@ -45,6 +45,8 @@ public final class TargetFrameProcessor {
         Bitmap generated = null;
         try {
             generated = swapper.swapAlignedFace(aligned, convertedSourceEmbedding);
+            // Match generated skin color/exposure to the target lighting before compositing.
+            FaceColorMatcher.matchToTarget(aligned, generated);
             float[][] landmarks68 = landmarker68.detect(frame, target);
             return FaceCompositor.composite(frame, generated, alignment5, landmarks68,
                     mesh != null ? mesh.faceOval : null);
