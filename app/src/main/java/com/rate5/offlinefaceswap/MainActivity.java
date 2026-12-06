@@ -117,16 +117,16 @@ public class MainActivity extends Activity {
         page.addView(resultPreview, full());
 
         TextView note = new TextView(this);
-        note.setText("Search your phone for model files. Choose the folder that contains your existing models once; the app searches inside it and imports only files that pass SHA-256 verification. Android requires permission to access folders.");
+        note.setText("Download the AI model files yourself and place them together in one folder. Choose that folder here; FaceSwap Studio will import and verify the files. The app never downloads models.");
         note.setTextColor(0xFF9EABBE);
         note.setTextSize(12);
         note.setPadding(0, dp(18), 0, 0);
         page.addView(note, full());
-        Button findModelsButton = makeButton("Search phone for existing models");
+        Button findModelsButton = makeButton("Choose Model Folder");
         page.addView(findModelsButton, full());
         modelFolderStatus = addStatus(page, "No model folder selected yet");
         String savedFolder = getPreferences(MODE_PRIVATE).getString("model_tree_uri", null);
-        if (savedFolder != null) modelFolderStatus.setText("A model folder is saved; it will be searched automatically.");
+        if (savedFolder != null) modelFolderStatus.setText("Model folder selected. Its files will be imported and verified when you start the image test.");
         findModelsButton.setOnClickListener(v -> chooseModelFolder());
 
         setContentView(scroll);
@@ -158,7 +158,7 @@ public class MainActivity extends Activity {
                 int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 getContentResolver().takePersistableUriPermission(selected, flags);
                 getPreferences(MODE_PRIVATE).edit().putString("model_tree_uri", selected.toString()).apply();
-                if (modelFolderStatus != null) modelFolderStatus.setText("Folder saved. Existing models will be searched automatically before downloads.");
+                if (modelFolderStatus != null) modelFolderStatus.setText("Folder selected. Models will be imported and verified when you start the image test.");
             } catch (SecurityException error) {
                 Toast.makeText(this, "Could not save folder access. Please select it again.", Toast.LENGTH_LONG).show();
             }
@@ -194,7 +194,7 @@ public class MainActivity extends Activity {
         runButton.setText("Processing…");
         progressBar.setVisibility(View.VISIBLE);
         resultPreview.setImageDrawable(null);
-        progressStatus.setText("Preparing model setup…");
+        progressStatus.setText("Checking manually supplied model files…");
 
         worker.execute(() -> {
             Bitmap sourceBitmap = null;
@@ -203,7 +203,7 @@ public class MainActivity extends Activity {
             try {
                 String savedModelFolder = getPreferences(MODE_PRIVATE).getString("model_tree_uri", null);
                 if (savedModelFolder != null) {
-                    showProgress("Searching your selected phone folder for existing AI models…");
+                    showProgress("Importing and verifying models from your selected folder…");
                     int imported = ModelInstaller.importFromTree(this, Uri.parse(savedModelFolder),
                             new ModelInstaller.ProgressListener() {
                                 @Override public void onProgress(String name, long downloaded, long total) { }
@@ -212,8 +212,8 @@ public class MainActivity extends Activity {
                                     showProgress("Found and verified existing model: " + name);
                                 }
                             });
-                    showProgress(imported > 0 ? "Imported " + imported + " verified model(s). Checking remaining models…"
-                            : "No approved model files found in that folder. Checking app storage and missing models…");
+                    showProgress(imported > 0 ? "Imported " + imported + " verified model(s). Checking all required models…"
+                            : "No approved model files were imported. Checking whether required models are already installed…");
                 }
                 ModelInstaller.install(this,
                         new ModelInstaller.ProgressListener() {
@@ -230,8 +230,8 @@ public class MainActivity extends Activity {
                                 lastShownBytes = downloaded;
                                 String detail = total > 0
                                         ? name + " • " + formatMb(downloaded) + " / " + formatMb(total) + " MB"
-                                        : name + " • " + formatMb(downloaded) + " MB downloaded";
-                                showProgress("Downloading " + detail);
+                                        : name + " • " + formatMb(downloaded) + " MB";
+                                showProgress("Verifying " + name + "…");
                             }
                             @Override
                             public void onModelReused(String name, long verifiedBytes) {
