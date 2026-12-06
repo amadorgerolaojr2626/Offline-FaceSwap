@@ -24,7 +24,7 @@ import java.util.List;
  * plus estimated head pose angles for diagnostics and future mesh warping.
  */
 public final class FaceMesh3D implements AutoCloseable {
-    private static final int[] ANCHOR_INDEX = {33, 263, 1, 61, 291};
+    // ArcFace/GHOST expects eye centers, nose tip and mouth corners (not eye outer corners).
     private final FaceLandmarker landmarker;
 
     public static FaceMesh3D open(Context context, File modelFile) throws IOException {
@@ -59,16 +59,26 @@ public final class FaceMesh3D implements AutoCloseable {
         List<NormalizedLandmark> points = result.faceLandmarks().get(0);
         if (points.size() < 478) return null;
 
-        float[][] anchors = new float[5][2];
-        for (int i = 0; i < ANCHOR_INDEX.length; i++) {
-            NormalizedLandmark point = points.get(ANCHOR_INDEX[i]);
-            anchors[i][0] = point.x() * bitmap.getWidth();
-            anchors[i][1] = point.y() * bitmap.getHeight();
-            if (!Float.isFinite(anchors[i][0]) || !Float.isFinite(anchors[i][1])) return null;
+        // MediaPipe indices: eye outer/inner corners are averaged to match the
+        // eye-center convention used by the existing five-point GHOST template.
+        NormalizedLandmark leftOuter = points.get(33), leftInner = points.get(133);
+        NormalizedLandmark rightInner = points.get(362), rightOuter = points.get(263);
+        NormalizedLandmark leftEye = midpoint(leftOuter, leftInner);
+        NormalizedLandmark rightEye = midpoint(rightOuter, rightInner);
+        NormalizedLandmark nose = points.get(1);
+        NormalizedLandmark mouthLeft = points.get(61), mouthRight = points.get(291);
+        float[][] anchors = {
+            {leftEye.x() * bitmap.getWidth(), leftEye.y() * bitmap.getHeight()},
+            {rightEye.x() * bitmap.getWidth(), rightEye.y() * bitmap.getHeight()},
+            {nose.x() * bitmap.getWidth(), nose.y() * bitmap.getHeight()},
+            {mouthLeft.x() * bitmap.getWidth(), mouthLeft.y() * bitmap.getHeight()},
+            {mouthRight.x() * bitmap.getWidth(), mouthRight.y() * bitmap.getHeight()}
+        };
+        for (float[] anchor : anchors) {
+            if (!Float.isFinite(anchor[0]) || !Float.isFinite(anchor[1])) return null;
         }
 
         // Estimate orientation from the 3D eye line and nose displacement.
-        NormalizedLandmark leftEye = points.get(33), rightEye = points.get(263), nose = points.get(1);
         float eyeDx = rightEye.x() - leftEye.x();
         float eyeDy = rightEye.y() - leftEye.y();
         float roll = (float) Math.toDegrees(Math.atan2(eyeDy, eyeDx));
@@ -79,6 +89,11 @@ public final class FaceMesh3D implements AutoCloseable {
         float yaw = (float) Math.toDegrees(Math.atan2(nose.z() - eyeMidZ, eyeWidth));
         float pitch = (float) Math.toDegrees(Math.atan2(nose.y() - eyeMidY, eyeWidth));
         return new MeshResult(anchors, roll, yaw, pitch, points.size());
+    }
+
+    private static NormalizedLandmark midpoint(NormalizedLandmark a, NormalizedLandmark b) {
+        return NormalizedLandmark.create((a.x() + b.x()) * 0.5f,
+                (a.y() + b.y()) * 0.5f, (a.z() + b.z()) * 0.5f);
     }
 
     @Override public void close() { landmarker.close(); }
