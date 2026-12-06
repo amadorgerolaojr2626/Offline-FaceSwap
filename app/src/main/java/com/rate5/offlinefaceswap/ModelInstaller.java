@@ -48,20 +48,26 @@ public final class ModelInstaller {
         if (context == null || listener == null) throw new IllegalArgumentException("Context and listener are required.");
         File directory = OfflineModelRuntime.getModelDirectory(context.getFilesDir());
         StringBuilder missing = new StringBuilder();
+        StringBuilder mismatched = new StringBuilder();
         for (Asset asset : ASSETS) {
             File model = new File(directory, asset.fileName);
-            try {
-                if (!model.isFile() || model.length() <= 0) throw new IOException("Missing");
-                ModelFileVerifier.verifySha256(model, asset.sha256);
-                listener.onModelReused(asset.fileName, model.length());
-            } catch (IOException invalid) {
-                if (missing.length() > 0) missing.append(", ");
-                missing.append(asset.fileName);
+            if (!model.isFile() || model.length() <= 0) {
+                appendName(missing, asset.fileName);
+                continue;
             }
+            String actual = ModelFileVerifier.sha256(model);
+            if (!asset.sha256.equalsIgnoreCase(actual)) {
+                appendName(mismatched, asset.fileName + " (actual SHA-256: " + actual + ")");
+                continue;
+            }
+            listener.onModelReused(asset.fileName, model.length());
         }
-        if (missing.length() > 0) {
-            throw new IOException("Models not found or failed verification: " + missing
-                    + ". Download these files yourself, place them in one folder, then tap Choose Model Folder. The app will not download models.");
+        if (missing.length() > 0 || mismatched.length() > 0) {
+            StringBuilder message = new StringBuilder("Model check failed.");
+            if (missing.length() > 0) message.append(" MISSING: ").append(missing).append(".");
+            if (mismatched.length() > 0) message.append(" HASH MISMATCH: ").append(mismatched).append(".");
+            message.append(" Select the folder containing the exact approved model files. The app will not download models.");
+            throw new IOException(message.toString());
         }
         return new ModelSet(new File(directory, ASSETS[0].fileName),
             new File(directory, ASSETS[1].fileName), new File(directory, ASSETS[2].fileName),
@@ -81,16 +87,22 @@ public final class ModelInstaller {
         }
         File directory = OfflineModelRuntime.getModelDirectory(context.getFilesDir());
         Set<String> imported = new HashSet<>();
+        Set<String> mismatched = new HashSet<>();
         Set<String> visited = new HashSet<>();
         String rootId = DocumentsContract.getTreeDocumentId(treeUri);
         searchTree(context.getContentResolver(), treeUri, rootId, directory, listener,
-                imported, visited, 0);
+                imported, mismatched, visited, 0);
+        if (!mismatched.isEmpty()) {
+            throw new IOException("These files were FOUND but rejected because their contents do not match the approved model: "
+                    + join(mismatched) + ". Keep the files; check that each download is the original model file, not a webpage or Git LFS pointer.");
+        }
         return imported.size();
     }
 
     private static void searchTree(ContentResolver resolver, Uri treeUri, String documentId,
                                    File destinationDirectory, ProgressListener listener,
-                                   Set<String> imported, Set<String> visited, int depth)
+                                   Set<String> imported, Set<String> mismatched,
+                                   Set<String> visited, int depth)
             throws IOException {
         if (listener.isCancelled()) throw new IOException("Model folder search was cancelled.");
         if (depth > 20 || visited.size() > 10000 || !visited.add(documentId)) return;
@@ -112,7 +124,7 @@ public final class ModelInstaller {
                 if (name == null || childId == null) continue;
                 if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
                     searchTree(resolver, treeUri, childId, destinationDirectory, listener,
-                            imported, visited, depth + 1);
+                            imported, mismatched, visited, depth + 1);
                 } else {
                     for (Asset asset : ASSETS) {
                         if (asset.fileName.equals(name) && !imported.contains(name)) {
@@ -133,18 +145,25 @@ public final class ModelInstaller {
                                 if (partial.exists()) partial.delete();
                                 throw error;
                             }
+                            String actualHash;
                             try {
-                                ModelFileVerifier.verifySha256(partial, asset.sha256);
-                                if (destination.exists() && !destination.delete()) {
-                                    throw new IOException("Could not replace existing " + name);
-                                }
-                                if (!partial.renameTo(destination)) throw new IOException("Could not finalize " + name);
-                                imported.add(name);
-                                listener.onModelImported(name, destination.length());
-                            } catch (IOException invalid) {
+                                actualHash = ModelFileVerifier.sha256(partial);
+                            } catch (IOException unreadable) {
                                 if (partial.exists()) partial.delete();
-                                // Ignore a same-named file that is not the approved model.
+                                throw new IOException("FOUND but UNREADABLE: " + name + " (" + unreadable.getMessage() + ")", unreadable);
                             }
+                            if (!asset.sha256.equalsIgnoreCase(actualHash)) {
+                                if (partial.exists()) partial.delete();
+                                mismatched.add(name + " [actual SHA-256 " + actualHash + "]");
+                                continue;
+                            }
+                            if (destination.exists() && !destination.delete()) {
+                                if (partial.exists()) partial.delete();
+                                throw new IOException("Could not replace existing " + name);
+                            }
+                            if (!partial.renameTo(destination)) throw new IOException("Could not finalize " + name);
+                            imported.add(name);
+                            listener.onModelImported(name, destination.length());
                         }
                     }
                 }
@@ -152,6 +171,17 @@ public final class ModelInstaller {
         } catch (SecurityException denied) {
             throw new IOException("Folder access was denied. Please select the model folder again.", denied);
         }
+    }
+
+    private static void appendName(StringBuilder builder, String value) {
+        if (builder.length() > 0) builder.append(", ");
+        builder.append(value);
+    }
+
+    private static String join(Set<String> values) {
+        StringBuilder result = new StringBuilder();
+        for (String value : values) appendName(result, value);
+        return result.toString();
     }
 
     private static final class Asset {
