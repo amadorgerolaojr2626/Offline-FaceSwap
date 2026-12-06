@@ -1,4 +1,4 @@
-name: Android debug build
+name: Android debug build # Rebuild after verified-model reuse UI fix
 
 on:
   push:
