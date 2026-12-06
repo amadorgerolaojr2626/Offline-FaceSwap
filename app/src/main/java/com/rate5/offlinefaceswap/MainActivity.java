@@ -2,6 +2,8 @@ package com.rate5.offlinefaceswap;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.ClipboardManager;
+import android.content.ClipData;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -42,6 +44,8 @@ public class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile boolean cancelled;
     private volatile boolean processing;
+    private final StringBuilder diagnosticLog = new StringBuilder();
+    private final Object logLock = new Object();
 
     @Override
     protected void onCreate(Bundle state) {
@@ -108,6 +112,10 @@ public class MainActivity extends Activity {
         progressParams.topMargin = dp(14);
         page.addView(progressBar, progressParams);
         progressStatus = addStatus(page, "Ready for an image test");
+        Button copyLogsButton = makeButton("Copy Logs");
+        page.addView(copyLogsButton, full());
+        copyLogsButton.setOnClickListener(v -> copyDiagnosticLogs());
+        appendLog("APP STARTED • " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " • Android " + android.os.Build.VERSION.RELEASE);
 
         addHeading(page, "3. SWAP RESULT");
         resultPreview = new ImageView(this);
@@ -159,6 +167,7 @@ public class MainActivity extends Activity {
                 getContentResolver().takePersistableUriPermission(selected, flags);
                 getPreferences(MODE_PRIVATE).edit().putString("model_tree_uri", selected.toString()).apply();
                 if (modelFolderStatus != null) modelFolderStatus.setText("Folder selected. Models will be imported and verified when you start the image test.");
+                appendLog("MODEL FOLDER SELECTED • SAF folder URI saved (URI hidden)");
             } catch (SecurityException error) {
                 Toast.makeText(this, "Could not save folder access. Please select it again.", Toast.LENGTH_LONG).show();
             }
@@ -195,6 +204,7 @@ public class MainActivity extends Activity {
         progressBar.setVisibility(View.VISIBLE);
         resultPreview.setImageDrawable(null);
         progressStatus.setText("Checking manually supplied model files…");
+        appendLog("IMAGE TEST STARTED");
 
         worker.execute(() -> {
             Bitmap sourceBitmap = null;
@@ -203,6 +213,7 @@ public class MainActivity extends Activity {
             try {
                 String savedModelFolder = getPreferences(MODE_PRIVATE).getString("model_tree_uri", null);
                 if (savedModelFolder != null) {
+                    appendLog("MODEL IMPORT STARTED • scanning selected folder");
                     showProgress("Importing and verifying models from your selected folder…");
                     int imported = ModelInstaller.importFromTree(this, Uri.parse(savedModelFolder),
                             new ModelInstaller.ProgressListener() {
@@ -212,6 +223,7 @@ public class MainActivity extends Activity {
                                     showProgress("Found and verified existing model: " + name);
                                 }
                             });
+                    appendLog("MODEL IMPORT FINISHED • verified imports=" + imported);
                     showProgress(imported > 0 ? "Imported " + imported + " verified model(s). Checking all required models…"
                             : "No approved model files were imported. Checking whether required models are already installed…");
                 }
@@ -241,17 +253,20 @@ public class MainActivity extends Activity {
                             public boolean isCancelled() { return cancelled || isFinishing(); }
                         });
                 if (cancelled || isFinishing()) return;
+                appendLog("MODEL VALIDATION PASSED • loading on-device models");
                 showProgress("Loading on-device AI models…");
                 sourceBitmap = decodeImage(source);
                 targetBitmap = decodeImage(target);
                 if (sourceBitmap == null || targetBitmap == null) {
                     throw new IOException("Could not decode one of the selected photos.");
                 }
+                appendLog("PHOTO DECODE PASSED • source=" + sourceBitmap.getWidth() + "x" + sourceBitmap.getHeight() + " target=" + targetBitmap.getWidth() + "x" + targetBitmap.getHeight());
                 try (FaceSwapEngine engine = FaceSwapEngine.open(getApplicationContext())) {
                     showProgress("Analyzing source face…");
                     float[] identity = engine.prepareSource(sourceBitmap);
                     showProgress("Detecting target face and mapping 478-point 3D mesh + 68 landmarks…");
                     outputBitmap = engine.swapImage(targetBitmap, identity);
+                    appendLog("FACE SWAP COMPLETED • output=" + outputBitmap.getWidth() + "x" + outputBitmap.getHeight());
                 }
                 if (cancelled || isFinishing()) return;
                 final Bitmap result = outputBitmap;
@@ -263,6 +278,8 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception error) {
                 String message = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+                appendLog("ERROR • " + error.getClass().getName() + " • " + message);
+                for (StackTraceElement frame : error.getStackTrace()) appendLog("  at " + frame.toString());
                 runOnUiThread(() -> {
                     progressStatus.setText("Image test failed: " + message);
                     Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
@@ -274,6 +291,36 @@ public class MainActivity extends Activity {
                 if (outputBitmap != null && !outputBitmap.isRecycled()) outputBitmap.recycle();
             }
         });
+    }
+
+
+    private void appendLog(String message) {
+        synchronized (logLock) {
+            diagnosticLog.append(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.US)
+                    .format(new java.util.Date())).append(" • ").append(message).append('\n');
+            // Keep the most recent 500 entries so diagnostics remain small and useful.
+            int lines = 0;
+            for (int i = diagnosticLog.length() - 1; i >= 0; i--) {
+                if (diagnosticLog.charAt(i) == '\n' && ++lines > 500) {
+                    diagnosticLog.delete(0, i + 1);
+                    break;
+                }
+            }
+        }
+    }
+
+    private void copyDiagnosticLogs() {
+        String report;
+        synchronized (logLock) {
+            report = diagnosticLog.length() == 0 ? "FaceSwap Studio: no diagnostic events recorded yet." : diagnosticLog.toString();
+        }
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("FaceSwap Studio diagnostics", report));
+            Toast.makeText(this, "Logs copied. Paste them into ChatGPT.", Toast.LENGTH_LONG).show();
+        } else {
+            Toast.makeText(this, "Could not access clipboard.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private Bitmap decodeImage(Uri uri) throws IOException {
