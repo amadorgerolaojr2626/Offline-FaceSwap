@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
         page.addView(resultPreview, full());
 
         TextView note = new TextView(this);
-        note.setText("The first model setup downloads approximately 813 MB. Keep the app open and use a stable connection. After setup, the models are stored locally.");
+        note.setText("Model setup checks your existing files first. Valid models already stored by this app are reused and skipped; only missing or invalid models are downloaded. The new 3D face-landmark model is approximately 3.76 MB.");
         note.setTextColor(0xFF9EABBE);
         note.setTextSize(12);
         note.setPadding(0, dp(18), 0, 0);
