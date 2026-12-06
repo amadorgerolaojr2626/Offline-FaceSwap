@@ -3,7 +3,7 @@ name: Android debug build
 on:
   push:
     branches:
-      - feature/landmarks-68-integration
+      - feature/3d-mesh-guided-image-alignment
   pull_request:
     branches:
       - main
