@@ -14,6 +14,7 @@ public final class ModelInstaller {
     public interface ProgressListener {
         void onProgress(String modelName, long downloadedBytes, long totalBytes);
         boolean isCancelled();
+        default void onModelReused(String modelName, long verifiedBytes) { }
     }
 
     public static final class ModelSet {
@@ -73,7 +74,7 @@ public final class ModelInstaller {
         if (destination.isFile() && destination.length() > 0) {
             try {
                 ModelFileVerifier.verifySha256(destination, asset.sha256);
-                listener.onProgress(asset.fileName, destination.length(), destination.length());
+                listener.onModelReused(asset.fileName, destination.length());
                 return;
             } catch (IOException invalid) {
                 if (!destination.delete()) throw new IOException("Could not remove corrupted model: " + asset.fileName);
